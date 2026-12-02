@@ -336,10 +336,13 @@ unsafe fn low_level_mouse_proc_inner(
     lparam: LPARAM,
 ) -> LRESULT {
     if code >= 0 {
-        OTHER_KEY_OR_MOUSE_PRESSED.store(true, Ordering::SeqCst);
-        CTRL_SHIFT_READY.store(false, Ordering::SeqCst);
-
         let msg = wparam as u32;
+        if (msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN || msg == WM_MBUTTONDOWN)
+            && (CTRL_IS_DOWN.load(Ordering::SeqCst) || SHIFT_IS_DOWN.load(Ordering::SeqCst))
+        {
+            OTHER_KEY_OR_MOUSE_PRESSED.store(true, Ordering::SeqCst);
+            CTRL_SHIFT_READY.store(false, Ordering::SeqCst);
+        }
         if msg == WM_LBUTTONUP || msg == WM_RBUTTONUP {
             // Khi nháº£ chuá»™t: con trá» Ä‘Ã£ Ä‘Ã¡p xuá»‘ng vá»‹ trÃ­ má»›i -> yÃªu cáº§u náº¡p ná»n tá»« táº¡i con trá»
             if let Ok(mut state) = GLOBAL_STATE.lock() {
@@ -434,7 +437,7 @@ unsafe fn low_level_keyboard_proc_inner(
                 OTHER_KEY_OR_MOUSE_PRESSED.store(false, Ordering::SeqCst);
                 CTRL_SHIFT_READY.store(false, Ordering::SeqCst);
             }
-        } else {
+        } else if CTRL_IS_DOWN.load(Ordering::SeqCst) || SHIFT_IS_DOWN.load(Ordering::SeqCst) {
             OTHER_KEY_OR_MOUSE_PRESSED.store(true, Ordering::SeqCst);
             CTRL_SHIFT_READY.store(false, Ordering::SeqCst);
         }
@@ -451,8 +454,12 @@ unsafe fn low_level_keyboard_proc_inner(
     }
 
     if !is_ctrl_key && !is_shift_key {
-        OTHER_KEY_OR_MOUSE_PRESSED.store(true, Ordering::SeqCst);
-        CTRL_SHIFT_READY.store(false, Ordering::SeqCst);
+        if CTRL_IS_DOWN.load(Ordering::SeqCst) || SHIFT_IS_DOWN.load(Ordering::SeqCst) {
+            OTHER_KEY_OR_MOUSE_PRESSED.store(true, Ordering::SeqCst);
+            CTRL_SHIFT_READY.store(false, Ordering::SeqCst);
+        }
+    } else if !CTRL_IS_DOWN.load(Ordering::SeqCst) && !SHIFT_IS_DOWN.load(Ordering::SeqCst) {
+        OTHER_KEY_OR_MOUSE_PRESSED.store(false, Ordering::SeqCst);
     }
 
     // Báº¥t ká»³ phÃ­m váº­t lÃ½ nÃ o Ä‘Æ°á»£c báº¥m cÅ©ng láº­p tá»©c há»§y bá» cÃ¡c tÃ¡c vá»¥ CÃ¡ch 2 Ä‘ang chá» (náº¿u cÃ³)
@@ -1143,8 +1150,8 @@ unsafe fn send_transform_batch(
     backspaces: usize,
     text: &str,
     _has_space_before: bool,
-    _browser_compatibility: bool,
-    _browser_apps: &str,
+    browser_compatibility: bool,
+    browser_apps: &str,
 ) {
     if backspaces == 0 && text.is_empty() {
         return;
@@ -1154,10 +1161,11 @@ unsafe fn send_transform_batch(
     // Khi gõ trong trình duyệt (Chrome, Edge, Brave...) và có ít nhất 1 ký tự cần xóa (backspaces > 0):
     // Gửi ký tự rỗng (0x202F) trước để ghi đè vùng chọn autocomplete trong Omnibox,
     // đồng thời gửi thêm đúng 1 phím Backspace để xóa sạch ký tự rỗng này.
-    // Kết quả:
-    // - Trong Omnibox: xóa sạch gợi ý và chữ cũ, không bị 'aả'!
-    // - Trong web content / Facebook: xóa sạch ký tự rỗng và chữ cũ, không bao giờ ăn mất chữ đi trước!
-    send_replace_batch(0, backspaces, text, None);
+    if browser_compatibility && backspaces > 0 && is_foreground_browser_app(browser_apps) {
+        send_replace_batch(0, backspaces + 1, text, Some(0x202F));
+    } else {
+        send_replace_batch(0, backspaces, text, None);
+    }
 }
 
 const CF_UNICODETEXT: u32 = 13;

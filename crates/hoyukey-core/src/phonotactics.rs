@@ -462,6 +462,150 @@ pub fn is_valid_vietnamese_vowel_cluster(vowels: &[VowelPart], has_lead_q: bool)
     false
 }
 
+// --- Ma trận kiểm tra chính tả CVC (âm đầu - vần - âm cuối) ---
+const FIRST_CONSONANT_SEQS: &[&str] = &[
+    "b d đ g gh m n nh p ph r s t tr v z",
+    "c h k kh qu th",
+    "ch gi l ng ngh x",
+    "đ l",
+    "h",
+];
+
+const VOWEL_SEQS: &[&str] = &[
+    "ê i ua uê uy y",
+    "a iê oa uyê yê",
+    "â ă e o oo ô ơ oe u ư uâ uô ươ",
+    "oă",
+    "uơ",
+    "ai ao au âu ay ây eo êu ia iêu iu oai oao oay oeo oi ôi ơi ưa uây ui ưi uôi ươi ươu ưu uya uyu yêu",
+    "ă",
+    "i",
+];
+
+const LAST_CONSONANT_SEQS: &[&str] = &[
+    "ch nh",
+    "c ng",
+    "m n p t",
+    "k",
+    "c",
+];
+
+const CV_MATRIX: &[&[usize]] = &[
+    &[0, 1, 2, 5],
+    &[0, 1, 2, 3, 4, 5],
+    &[0, 1, 2, 3, 5],
+    &[6],
+    &[7],
+];
+
+const VC_MATRIX: &[&[usize]] = &[
+    &[0, 2],
+    &[0, 1, 2],
+    &[1, 2],
+    &[1, 2],
+    &[],
+    &[],
+    &[3],
+    &[4],
+];
+
+fn strip_vowel_mod(c: char) -> char {
+    match c {
+        'â' | 'ă' => 'a',
+        'ê' => 'e',
+        'ô' | 'ơ' => 'o',
+        'ư' => 'u',
+        'đ' => 'd',
+        _ => c,
+    }
+}
+
+fn lookup_cvc(seq: &[&str], input: &str, input_is_full: bool, input_is_complete: bool) -> Vec<usize> {
+    let mut ret = Vec::new();
+    let input_chars: Vec<char> = input.chars().collect();
+    let input_len = input_chars.len();
+    for (index, &row) in seq.iter().enumerate() {
+        for word in row.split(' ') {
+            let canvas: Vec<char> = word.chars().collect();
+            if canvas.len() < input_len || (input_is_full && canvas.len() > input_len) {
+                continue;
+            }
+            let mut is_match = true;
+            for (k, &ic) in input_chars.iter().enumerate() {
+                if ic != canvas[k] && !(!input_is_complete && strip_vowel_mod(canvas[k]) == ic) {
+                    is_match = false;
+                    break;
+                }
+            }
+            if is_match {
+                ret.push(index);
+                break;
+            }
+        }
+    }
+    ret
+}
+
+/// Kiểm tra tính hợp lệ của bộ ba (âm đầu, nguyên âm, âm cuối) theo chính tả tiếng Việt.
+/// Khi `input_is_full_complete == false`, cho phép âm tiết đang gõ dở (chưa hoàn tất dấu mũ/râu hoặc âm cuối).
+pub fn is_valid_cvc_spelling(fc: &str, vo: &str, lc: &str, input_is_full_complete: bool) -> bool {
+    let fc_indexes = if !fc.is_empty() {
+        let idxs = lookup_cvc(FIRST_CONSONANT_SEQS, fc, input_is_full_complete || !vo.is_empty(), true);
+        if idxs.is_empty() {
+            return false;
+        }
+        Some(idxs)
+    } else {
+        None
+    };
+
+    let vo_indexes = if !vo.is_empty() {
+        let idxs = lookup_cvc(
+            VOWEL_SEQS,
+            vo,
+            input_is_full_complete || !lc.is_empty(),
+            input_is_full_complete,
+        );
+        if idxs.is_empty() {
+            return false;
+        }
+        Some(idxs)
+    } else {
+        None
+    };
+
+    let lc_indexes = if !lc.is_empty() {
+        let idxs = lookup_cvc(LAST_CONSONANT_SEQS, lc, input_is_full_complete, true);
+        if idxs.is_empty() {
+            return false;
+        }
+        Some(idxs)
+    } else {
+        None
+    };
+
+    let Some(ref vo_idxs) = vo_indexes else {
+        return fc_indexes.is_some();
+    };
+
+    if let Some(ref fc_idxs) = fc_indexes {
+        let valid_cv = fc_idxs
+            .iter()
+            .any(|&f| CV_MATRIX[f].iter().any(|c| vo_idxs.contains(c)));
+        if !valid_cv || lc_indexes.is_none() {
+            return valid_cv;
+        }
+    }
+
+    if let Some(ref lc_idxs) = lc_indexes {
+        vo_idxs
+            .iter()
+            .any(|&v| VC_MATRIX[v].iter().any(|c| lc_idxs.contains(c)))
+    } else {
+        true
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
