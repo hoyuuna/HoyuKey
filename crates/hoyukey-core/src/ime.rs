@@ -436,7 +436,7 @@ impl ImeEngine {
             ret = self.process_no_spell_check(ev);
         }
 
-        if self.current >= 0 {
+        if self.current >= 0 && (self.key_current + 1) < MAX_IME_BUFFER as isize {
             ev.ch_type = char_type(ev.key_code);
             self.key_current += 1;
             self.key_strokes[self.key_current as usize] = KeyBufEntry {

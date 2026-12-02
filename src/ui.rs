@@ -74,6 +74,8 @@ static MACRO_KEY_FOCUSED: std::sync::atomic::AtomicBool = std::sync::atomic::Ato
 static MACRO_VAL_FOCUSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static MACRO_KEY_TEXT: Mutex<String> = Mutex::new(String::new());
 static MACRO_VAL_TEXT: Mutex<String> = Mutex::new(String::new());
+static MACRO_KEY_CURSOR: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static MACRO_VAL_CURSOR: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 static MACRO_ITEM_PROGRESS: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 static MACRO_ITEM_APPEAR: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 static MACRO_LIST_HEIGHT_ANIM: AtomicU32 = AtomicU32::new(48);
@@ -1287,23 +1289,69 @@ unsafe extern "system" fn settings_wnd_proc(
             } else if page == 6 && (MACRO_KEY_FOCUSED.load(Ordering::SeqCst) || MACRO_VAL_FOCUSED.load(Ordering::SeqCst)) {
                 let ctrl = (GetKeyState(VK_CONTROL as i32) as u16 & 0x8000) != 0;
                 let vk = wparam as usize;
+                let is_key_box = MACRO_KEY_FOCUSED.load(Ordering::SeqCst);
+                let text_mutex = if is_key_box { &MACRO_KEY_TEXT } else { &MACRO_VAL_TEXT };
+                let cursor_atom = if is_key_box { &MACRO_KEY_CURSOR } else { &MACRO_VAL_CURSOR };
+                let max_len = if is_key_box { 24 } else { 80 };
+
                 if ctrl && vk == 0x56 /* 'V' */ {
                     if let Some(text) = unsafe { crate::hook::get_clipboard_text() } {
-                        let target_mutex = if MACRO_KEY_FOCUSED.load(Ordering::SeqCst) {
-                            &MACRO_KEY_TEXT
-                        } else {
-                            &MACRO_VAL_TEXT
-                        };
-                        let mut buf = target_mutex.lock().unwrap();
+                        let mut buf = text_mutex.lock().unwrap();
+                        let mut chars: Vec<char> = buf.chars().collect();
+                        let mut cur = cursor_atom.load(Ordering::SeqCst).min(chars.len());
                         for ch in text.chars() {
-                            if !ch.is_control() && buf.chars().count() < 80 {
-                                buf.push(ch);
+                            if !ch.is_control() && (!is_key_box || !ch.is_whitespace()) && chars.len() < max_len {
+                                chars.insert(cur, ch);
+                                cur += 1;
                             }
                         }
+                        *buf = chars.into_iter().collect();
+                        cursor_atom.store(cur, Ordering::SeqCst);
+                        CARET_BLINK_ON.store(true, Ordering::SeqCst);
                         drop(buf);
                         InvalidateRect(hwnd, null_mut(), 0);
                         return 0;
                     }
+                } else if vk == 0x25 /* VK_LEFT */ {
+                    let cur = cursor_atom.load(Ordering::SeqCst);
+                    if cur > 0 {
+                        cursor_atom.store(cur - 1, Ordering::SeqCst);
+                    }
+                    CARET_BLINK_ON.store(true, Ordering::SeqCst);
+                    InvalidateRect(hwnd, null_mut(), 0);
+                    return 0;
+                } else if vk == 0x27 /* VK_RIGHT */ {
+                    let len = text_mutex.lock().unwrap().chars().count();
+                    let cur = cursor_atom.load(Ordering::SeqCst);
+                    if cur < len {
+                        cursor_atom.store(cur + 1, Ordering::SeqCst);
+                    }
+                    CARET_BLINK_ON.store(true, Ordering::SeqCst);
+                    InvalidateRect(hwnd, null_mut(), 0);
+                    return 0;
+                } else if vk == 0x24 /* VK_HOME */ {
+                    cursor_atom.store(0, Ordering::SeqCst);
+                    CARET_BLINK_ON.store(true, Ordering::SeqCst);
+                    InvalidateRect(hwnd, null_mut(), 0);
+                    return 0;
+                } else if vk == 0x23 /* VK_END */ {
+                    let len = text_mutex.lock().unwrap().chars().count();
+                    cursor_atom.store(len, Ordering::SeqCst);
+                    CARET_BLINK_ON.store(true, Ordering::SeqCst);
+                    InvalidateRect(hwnd, null_mut(), 0);
+                    return 0;
+                } else if vk == 0x2E /* VK_DELETE */ {
+                    let mut buf = text_mutex.lock().unwrap();
+                    let mut chars: Vec<char> = buf.chars().collect();
+                    let cur = cursor_atom.load(Ordering::SeqCst).min(chars.len());
+                    if cur < chars.len() {
+                        chars.remove(cur);
+                        *buf = chars.into_iter().collect();
+                    }
+                    CARET_BLINK_ON.store(true, Ordering::SeqCst);
+                    drop(buf);
+                    InvalidateRect(hwnd, null_mut(), 0);
+                    return 0;
                 }
             }
             DefWindowProcW(hwnd, msg, wparam, lparam)
@@ -1491,15 +1539,25 @@ unsafe extern "system" fn settings_wnd_proc(
             } else if page == 6 && (MACRO_KEY_FOCUSED.load(Ordering::SeqCst) || MACRO_VAL_FOCUSED.load(Ordering::SeqCst)) {
                 let ch_code = wparam as u16;
                 let is_key_box = MACRO_KEY_FOCUSED.load(Ordering::SeqCst);
+                let text_mutex = if is_key_box { &MACRO_KEY_TEXT } else { &MACRO_VAL_TEXT };
+                let cursor_atom = if is_key_box { &MACRO_KEY_CURSOR } else { &MACRO_VAL_CURSOR };
                 if ch_code == 0x08 {
-                    let mut buf = if is_key_box { MACRO_KEY_TEXT.lock().unwrap() } else { MACRO_VAL_TEXT.lock().unwrap() };
-                    buf.pop();
+                    let mut buf = text_mutex.lock().unwrap();
+                    let mut chars: Vec<char> = buf.chars().collect();
+                    let cur = cursor_atom.load(Ordering::SeqCst).min(chars.len());
+                    if cur > 0 {
+                        chars.remove(cur - 1);
+                        *buf = chars.into_iter().collect();
+                        cursor_atom.store(cur - 1, Ordering::SeqCst);
+                    }
+                    CARET_BLINK_ON.store(true, Ordering::SeqCst);
                     drop(buf);
                     InvalidateRect(hwnd, null_mut(), 0);
                     return 0;
                 } else if ch_code == 0x09 {
                     MACRO_KEY_FOCUSED.store(!is_key_box, Ordering::SeqCst);
                     MACRO_VAL_FOCUSED.store(is_key_box, Ordering::SeqCst);
+                    CARET_BLINK_ON.store(true, Ordering::SeqCst);
                     InvalidateRect(hwnd, null_mut(), 0);
                     return 0;
                 } else if ch_code == 0x0D {
@@ -1518,6 +1576,8 @@ unsafe extern "system" fn settings_wnd_proc(
                         state.config.save();
                         MACRO_KEY_TEXT.lock().unwrap().clear();
                         MACRO_VAL_TEXT.lock().unwrap().clear();
+                        MACRO_KEY_CURSOR.store(0, Ordering::SeqCst);
+                        MACRO_VAL_CURSOR.store(0, Ordering::SeqCst);
                         unsafe { SetTimer(hwnd, TIMER_ID_ANIM, 16, None); }
                     }
                     MACRO_KEY_FOCUSED.store(false, Ordering::SeqCst);
@@ -1531,11 +1591,16 @@ unsafe extern "system" fn settings_wnd_proc(
                     return 0;
                 } else if ch_code >= 32 {
                     if let Some(ch) = char::from_u32(ch_code as u32) {
-                        let mut buf = if is_key_box { MACRO_KEY_TEXT.lock().unwrap() } else { MACRO_VAL_TEXT.lock().unwrap() };
+                        let mut buf = text_mutex.lock().unwrap();
+                        let mut chars: Vec<char> = buf.chars().collect();
                         let max_len = if is_key_box { 24 } else { 80 };
-                        if (!is_key_box || !ch.is_whitespace()) && buf.chars().count() < max_len {
-                            buf.push(ch);
+                        if (!is_key_box || !ch.is_whitespace()) && chars.len() < max_len {
+                            let cur = cursor_atom.load(Ordering::SeqCst).min(chars.len());
+                            chars.insert(cur, ch);
+                            *buf = chars.into_iter().collect();
+                            cursor_atom.store(cur + 1, Ordering::SeqCst);
                         }
+                        CARET_BLINK_ON.store(true, Ordering::SeqCst);
                         drop(buf);
                         InvalidateRect(hwnd, null_mut(), 0);
                         return 0;
@@ -2378,6 +2443,8 @@ fn handle_mouse_click(hwnd: HWND, x: i32, y: i32, client_w: i32) {
                 if x >= left_text && x <= left_text + 120 {
                     MACRO_KEY_FOCUSED.store(true, Ordering::SeqCst);
                     MACRO_VAL_FOCUSED.store(false, Ordering::SeqCst);
+                    let len = MACRO_KEY_TEXT.lock().unwrap().chars().count();
+                    MACRO_KEY_CURSOR.store(len, Ordering::SeqCst);
                     CARET_BLINK_ON.store(true, Ordering::SeqCst);
                     drop(state);
                     unsafe {
@@ -2388,6 +2455,8 @@ fn handle_mouse_click(hwnd: HWND, x: i32, y: i32, client_w: i32) {
                 } else if x >= left_text + 128 && x <= right_ctrl - 76 {
                     MACRO_KEY_FOCUSED.store(false, Ordering::SeqCst);
                     MACRO_VAL_FOCUSED.store(true, Ordering::SeqCst);
+                    let len = MACRO_VAL_TEXT.lock().unwrap().chars().count();
+                    MACRO_VAL_CURSOR.store(len, Ordering::SeqCst);
                     CARET_BLINK_ON.store(true, Ordering::SeqCst);
                     drop(state);
                     unsafe {
@@ -2409,6 +2478,8 @@ fn handle_mouse_click(hwnd: HWND, x: i32, y: i32, client_w: i32) {
                         }
                         MACRO_KEY_TEXT.lock().unwrap().clear();
                         MACRO_VAL_TEXT.lock().unwrap().clear();
+                        MACRO_KEY_CURSOR.store(0, Ordering::SeqCst);
+                        MACRO_VAL_CURSOR.store(0, Ordering::SeqCst);
                         changed = true;
                     }
                     MACRO_KEY_FOCUSED.store(false, Ordering::SeqCst);
@@ -3030,7 +3101,7 @@ unsafe fn render_page_elements(
             let menu5_bg = if hover_id == 16 { ARGB_CARD_HOVER } else { ARGB_CARD_BG };
             gdiplus_draw_rounded_card(graphics, card_x, 386 - sy + home_anim_y, card_w, 62, 10, menu5_bg, ARGB_CARD_BORDER, 1.0);
             gdiplus_draw_rounded_card(graphics, left_text, 397 - sy + home_anim_y, 40, 40, 20, ARGB_PILL_TRACK, ARGB_CARD_BORDER, 1.0);
-            draw_vector_pen_icon(graphics, left_text + 20, 417 - sy + home_anim_y, ARGB_TEXT_PRIMARY);
+            draw_vector_book_icon(graphics, left_text + 20, 417 - sy + home_anim_y, ARGB_TEXT_PRIMARY);
 
             draw_gdip_text(graphics, font_bold, "Gõ tắt", left_text + 52, 396 - sy + home_anim_y, ARGB_TEXT_PRIMARY, false);
             draw_gdip_text(graphics, font_desc, "Mở rộng từ viết tắt khi ngắt từ", left_text + 52, 420 - sy + home_anim_y, ARGB_TEXT_MUTED, false);
@@ -3095,12 +3166,16 @@ unsafe fn render_page_elements(
 
                     // Category icon
                     gdiplus_draw_rounded_card(graphics, left_text, item_y + 11, 40, 40, 20, ARGB_PILL_TRACK, ARGB_CARD_BORDER, 1.0);
-                    match item.category {
-                        "Cài đặt đánh máy" => draw_vector_keyboard_icon(graphics, left_text + 20, item_y + 31, ARGB_TEXT_PRIMARY),
-                        "Hỗ trợ viết" => draw_vector_pen_icon(graphics, left_text + 20, item_y + 31, ARGB_TEXT_PRIMARY),
-                        "Nâng cao" => draw_vector_gear_icon(graphics, left_text + 20, item_y + 31, ARGB_TEXT_PRIMARY),
-                        "Cài đặt HoyuKey" => draw_vector_sliders_icon(graphics, left_text + 20, item_y + 31, ARGB_TEXT_PRIMARY),
-                        _ => draw_vector_info_icon(graphics, left_text + 20, item_y + 31, ARGB_TEXT_PRIMARY),
+                    if item.id == 25 {
+                        draw_vector_book_icon(graphics, left_text + 20, item_y + 31, ARGB_TEXT_PRIMARY);
+                    } else {
+                        match item.category {
+                            "Cài đặt đánh máy" => draw_vector_keyboard_icon(graphics, left_text + 20, item_y + 31, ARGB_TEXT_PRIMARY),
+                            "Hỗ trợ viết" => draw_vector_pen_icon(graphics, left_text + 20, item_y + 31, ARGB_TEXT_PRIMARY),
+                            "Nâng cao" => draw_vector_gear_icon(graphics, left_text + 20, item_y + 31, ARGB_TEXT_PRIMARY),
+                            "Cài đặt HoyuKey" => draw_vector_sliders_icon(graphics, left_text + 20, item_y + 31, ARGB_TEXT_PRIMARY),
+                            _ => draw_vector_info_icon(graphics, left_text + 20, item_y + 31, ARGB_TEXT_PRIMARY),
+                        }
                     }
 
                     let is_disabled_item = item.id == 24 && !{
@@ -3597,29 +3672,52 @@ unsafe fn render_page_elements(
             let key_border = if key_focused { ARGB_WHITE } else { ARGB_CARD_BORDER };
             let val_border = if val_focused { ARGB_WHITE } else { ARGB_CARD_BORDER };
 
-            gdiplus_draw_rounded_card(graphics, left_text, 248 - sy, 120, 40, 6, ARGB_PILL_TRACK, key_border, 1.0);
-            let key_disp = if key_focused {
-                if blink_on { format!("{}|", key_text) } else { key_text.clone() }
-            } else if key_text.is_empty() {
-                "Từ tắt".to_string()
-            } else {
-                key_text.clone()
+            let key_cur = MACRO_KEY_CURSOR.load(Ordering::SeqCst);
+            let val_cur = MACRO_VAL_CURSOR.load(Ordering::SeqCst);
+
+            let format_scrolled_input = |text: &str, cur: usize, focused: bool, placeholder: &str, max_w: f32| -> String {
+                if !focused && text.is_empty() {
+                    return placeholder.to_string();
+                }
+                let chars: Vec<char> = text.chars().collect();
+                let c = cur.min(chars.len());
+                let mut with_caret: Vec<char> = Vec::with_capacity(chars.len() + 1);
+                with_caret.extend_from_slice(&chars[..c]);
+                if focused {
+                    with_caret.push(if blink_on { '|' } else { ' ' });
+                }
+                with_caret.extend_from_slice(&chars[c..]);
+                let caret_pos = if focused { c + 1 } else { c };
+                let mut start = 0usize;
+                while start < caret_pos {
+                    let prefix: String = with_caret[start..caret_pos].iter().collect();
+                    if measure_gdip_text_width(graphics, font_desc, &prefix) <= max_w - 6.0 {
+                        break;
+                    }
+                    start += 1;
+                }
+                let mut end = with_caret.len();
+                while end > caret_pos {
+                    let slice: String = with_caret[start..end].iter().collect();
+                    if measure_gdip_text_width(graphics, font_desc, &slice) <= max_w {
+                        break;
+                    }
+                    end -= 1;
+                }
+                with_caret[start..end].iter().collect()
             };
+
+            gdiplus_draw_rounded_card(graphics, left_text, 248 - sy, 120, 40, 6, ARGB_PILL_TRACK, key_border, 1.0);
+            let key_disp = format_scrolled_input(&key_text, key_cur, key_focused, "Từ tắt", 104.0);
             let key_col = if !key_focused && key_text.is_empty() { ARGB_STATUS_MUTED } else { ARGB_TEXT_PRIMARY };
-            draw_gdip_text_centered(graphics, font_desc, &key_disp, left_text + 8, 248 - sy, 104, 40, key_col);
+            draw_gdip_text(graphics, font_desc, &key_disp, left_text + 8, 258 - sy, key_col, false);
 
             let val_x = left_text + 128;
             let val_w = (right_ctrl - 76) - val_x;
             gdiplus_draw_rounded_card(graphics, val_x, 248 - sy, val_w, 40, 6, ARGB_PILL_TRACK, val_border, 1.0);
-            let val_disp = if val_focused {
-                if blink_on { format!("{}|", val_text) } else { val_text.clone() }
-            } else if val_text.is_empty() {
-                "Nội dung thay thế".to_string()
-            } else {
-                val_text.clone()
-            };
+            let val_disp = format_scrolled_input(&val_text, val_cur, val_focused, "Nội dung thay thế", (val_w - 16) as f32);
             let val_col = if !val_focused && val_text.is_empty() { ARGB_STATUS_MUTED } else { ARGB_TEXT_PRIMARY };
-            draw_gdip_text_centered(graphics, font_desc, &val_disp, val_x + 8, 248 - sy, val_w - 16, 40, val_col);
+            draw_gdip_text(graphics, font_desc, &val_disp, val_x + 8, 258 - sy, val_col, false);
 
             let add_bg = if hover_id == 52 { ARGB_WHITE_HOVER } else { ARGB_WHITE };
             gdiplus_draw_rounded_card(graphics, right_ctrl - 68, 248 - sy, 68, 40, 6, add_bg, add_bg, 1.0);
@@ -3650,7 +3748,9 @@ unsafe fn render_page_elements(
                     if i > 0 {
                         gdiplus_draw_line(graphics, left_text, row_y - 4 - sy, right_ctrl, row_y - 4 - sy, with_alpha(ARGB_DIVIDER), 1.0);
                     }
-                    let label = format!("{}  →  {}", m.key, m.value);
+                    let label_raw = format!("{}  →  {}", m.key, m.value);
+                    let max_label_w = ((right_ctrl - 98) - left_text).max(80) as f32;
+                    let label = truncate_text_to_width(graphics, font_desc, &label_raw, max_label_w);
                     let text_col = if config.macro_enabled && m.enabled { ARGB_TEXT_PRIMARY } else { ARGB_TEXT_MUTED };
                     draw_gdip_text(graphics, font_desc, &label, left_text, row_y + 10 - sy, with_alpha(text_col), false);
 
@@ -3795,6 +3895,35 @@ unsafe fn draw_vector_pen_icon(graphics: *mut GpGraphics, cx: i32, cy: i32, colo
     GdipDrawLine(graphics, pen, fx - 6.0, fy + 3.0, fx + 3.0, fy - 6.0);
     GdipDrawLine(graphics, pen, fx - 3.0, fy + 6.0, fx + 6.0, fy - 3.0);
     GdipDrawLine(graphics, pen, fx + 3.0, fy - 6.0, fx + 6.0, fy - 3.0);
+    GdipDeletePen(pen);
+}
+
+unsafe fn draw_vector_book_icon(graphics: *mut GpGraphics, cx: i32, cy: i32, color_argb: u32) {
+    let mut pen: *mut GpPen = null_mut();
+    GdipCreatePen1(color_argb, 1.6, UnitPixel, &mut pen);
+    if pen.is_null() {
+        return;
+    }
+    GdipSetPenStartCap(pen, LineCapRound);
+    GdipSetPenEndCap(pen, LineCapRound);
+    GdipSetPenLineJoin(pen, LineJoinRound);
+
+    let fx = cx as f32;
+    let fy = cy as f32;
+    // Khung quyển sổ (12x14) + gáy sổ + 2 dòng chữ
+    let mut path: *mut GpPath = null_mut();
+    GdipCreatePath(FillModeAlternate, &mut path);
+    if !path.is_null() {
+        GdipAddPathLine(path, fx - 5.5, fy - 7.0, fx + 5.5, fy - 7.0);
+        GdipAddPathLine(path, fx + 5.5, fy - 7.0, fx + 5.5, fy + 7.0);
+        GdipAddPathLine(path, fx + 5.5, fy + 7.0, fx - 5.5, fy + 7.0);
+        GdipClosePathFigure(path);
+        GdipDrawPath(graphics, pen, path);
+        GdipDeletePath(path);
+    }
+    GdipDrawLine(graphics, pen, fx - 2.5, fy - 7.0, fx - 2.5, fy + 7.0);
+    GdipDrawLine(graphics, pen, fx + 0.2, fy - 2.5, fx + 3.2, fy - 2.5);
+    GdipDrawLine(graphics, pen, fx + 0.2, fy + 1.5, fx + 3.2, fy + 1.5);
     GdipDeletePen(pen);
 }
 
