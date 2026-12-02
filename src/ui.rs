@@ -47,7 +47,7 @@ static AUTO_RESTORE_PROGRESS: AtomicU32 = AtomicU32::new(1000);
 static SIMPLE_TELEX_PROGRESS: AtomicU32 = AtomicU32::new(0);
 static DYNAMIC_CARET_PROGRESS: AtomicU32 = AtomicU32::new(0);
 static INPUT_METHOD_PROGRESS: AtomicU32 = AtomicU32::new(0); // 0 = Telex, 1000 = VNI
-static CHARSET_PROGRESS: AtomicU32 = AtomicU32::new(0); // 0 = Unicode, 1000 = TCVN3, 2000 = VNI
+static CHARSET_PROGRESS: AtomicU32 = AtomicU32::new(0); // 0 = Unicode, 500 = TCVN3, 1000 = VNI
 static SWITCH_KEY_PROGRESS: AtomicU32 = AtomicU32::new(0);    // 0 = Ctrl+Shift, 1000 = Alt+Z
 static SWITCH_KEY_ENABLED_PROGRESS: AtomicU32 = AtomicU32::new(1000);
 static SWITCH_KEY_ANIM: AtomicU32 = AtomicU32::new(1000);
@@ -74,6 +74,8 @@ static MACRO_KEY_FOCUSED: std::sync::atomic::AtomicBool = std::sync::atomic::Ato
 static MACRO_VAL_FOCUSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static MACRO_KEY_TEXT: Mutex<String> = Mutex::new(String::new());
 static MACRO_VAL_TEXT: Mutex<String> = Mutex::new(String::new());
+static MACRO_ITEM_PROGRESS: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+static CARET_BLINK_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 static REMEMBER_APP_PROGRESS: AtomicU32 = AtomicU32::new(0);
 static RAM_LIMIT_PROGRESS: AtomicU32 = AtomicU32::new(0);
 static RAM_LIMIT_ANIM: AtomicU32 = AtomicU32::new(0);
@@ -132,7 +134,7 @@ static ALL_SEARCH_ITEMS: &[SearchSettingItem] = &[
         desc: "Mở rộng từ viết tắt khi ngắt từ (bật/tắt toàn bộ hoặc từng từ)",
         category: "Cài đặt đánh máy",
         keywords: "go tat viet tat macro tu tat viet tat",
-        kind: SearchItemKind::Action(1),
+        kind: SearchItemKind::Action(6),
     },
     SearchSettingItem {
         id: 4,
@@ -808,9 +810,13 @@ pub fn show_settings_window() {
         INPUT_METHOD_PROGRESS.store(if state.config.input_method == InputMethod::Vni { 1000 } else { 0 }, Ordering::SeqCst);
         CHARSET_PROGRESS.store(match state.config.charset {
             Charset::Unicode => 0,
-            Charset::Tcvn3 => 1000,
-            Charset::VniWindows => 2000,
+            Charset::Tcvn3 => 500,
+            Charset::VniWindows => 1000,
         }, Ordering::SeqCst);
+        {
+            let mut item_prog = MACRO_ITEM_PROGRESS.lock().unwrap();
+            *item_prog = state.config.macros.iter().map(|m| if m.enabled { 1000 } else { 0 }).collect();
+        }
         SWITCH_KEY_PROGRESS.store(if state.config.switch_key == SwitchKey::AltZ { 1000 } else { 0 }, Ordering::SeqCst);
         SWITCH_KEY_ENABLED_PROGRESS.store(if state.config.switch_key_enabled { 1000 } else { 0 }, Ordering::SeqCst);
         SWITCH_KEY_ANIM.store(if state.config.switch_key_enabled { 1000 } else { 0 }, Ordering::SeqCst);
@@ -1011,8 +1017,8 @@ unsafe extern "system" fn settings_wnd_proc(
                 advance_anim(if config.input_method == InputMethod::Vni { 1000 } else { 0 }, &INPUT_METHOD_PROGRESS);
                 advance_anim(match config.charset {
                     Charset::Unicode => 0,
-                    Charset::Tcvn3 => 1000,
-                    Charset::VniWindows => 2000,
+                    Charset::Tcvn3 => 500,
+                    Charset::VniWindows => 1000,
                 }, &CHARSET_PROGRESS);
                 advance_anim(if config.switch_key == SwitchKey::AltZ { 1000 } else { 0 }, &SWITCH_KEY_PROGRESS);
                 advance_anim(if config.switch_key_enabled { 1000 } else { 0 }, &SWITCH_KEY_ENABLED_PROGRESS);
@@ -1035,6 +1041,30 @@ unsafe extern "system" fn settings_wnd_proc(
                 advance_anim(if config.limit_ram { 1000 } else { 0 }, &RAM_LIMIT_PROGRESS);
                 advance_anim(if config.limit_ram { 1000 } else { 0 }, &RAM_LIMIT_ANIM);
                 advance_anim(1000, &SEARCH_ANIM_PROGRESS);
+
+                {
+                    let mut item_prog = MACRO_ITEM_PROGRESS.lock().unwrap();
+                    if item_prog.len() != config.macros.len() {
+                        *item_prog = config.macros.iter().map(|m| if m.enabled { 1000 } else { 0 }).collect();
+                    } else {
+                        for (i, m) in config.macros.iter().enumerate() {
+                            let target = if m.enabled { 1000 } else { 0 };
+                            let curr = item_prog[i];
+                            if curr != target {
+                                still_animating = true;
+                                let diff = target as i32 - curr as i32;
+                                let next = if diff.abs() <= 35 {
+                                    target
+                                } else {
+                                    let step = (diff / 2).clamp(-250, 250);
+                                    let step = if step.abs() < 60 { if diff > 0 { 60 } else { -60 } } else { step };
+                                    (curr as i32 + step).clamp(0, 1000) as u32
+                                };
+                                item_prog[i] = next;
+                            }
+                        }
+                    }
+                }
 
                 // 3. Easing cuộn nội dung mượt mà 60 FPS (tự động kẹp theo max_scroll động)
                 let page = CURRENT_PAGE.load(Ordering::SeqCst);
@@ -1078,7 +1108,12 @@ unsafe extern "system" fn settings_wnd_proc(
                     KillTimer(hwnd, TIMER_ID_ANIM);
                 }
             } else if wparam as usize == TIMER_ID_CARET {
-                if CURRENT_PAGE.load(Ordering::SeqCst) == 0 && SEARCH_FOCUSED.load(Ordering::SeqCst) {
+                let p = CURRENT_PAGE.load(Ordering::SeqCst);
+                let blink_active = (p == 0 && SEARCH_FOCUSED.load(Ordering::SeqCst))
+                    || (p == 6 && (MACRO_KEY_FOCUSED.load(Ordering::SeqCst) || MACRO_VAL_FOCUSED.load(Ordering::SeqCst)));
+                if blink_active {
+                    let prev = CARET_BLINK_ON.load(Ordering::SeqCst);
+                    CARET_BLINK_ON.store(!prev, Ordering::SeqCst);
                     InvalidateRect(hwnd, null_mut(), 0);
                 }
             }
@@ -1104,7 +1139,7 @@ unsafe extern "system" fn settings_wnd_proc(
 
             let current_page = CURRENT_PAGE.load(Ordering::SeqCst);
             let hover = get_hovered_item(pt.x, pt.y, w, current_page);
-            if hover == 100 || hover == 72 || hover == 74 {
+            if hover == 100 || hover == 72 || hover == 74 || hover == 77 || hover == 78 {
                 SetCursor(LoadCursorW(null_mut(), IDC_IBEAM));
                 1
             } else if hover != -1 {
@@ -1219,7 +1254,7 @@ unsafe extern "system" fn settings_wnd_proc(
                         return 0;
                     }
                 }
-            } else if page == 1 && (MACRO_KEY_FOCUSED.load(Ordering::SeqCst) || MACRO_VAL_FOCUSED.load(Ordering::SeqCst)) {
+            } else if page == 6 && (MACRO_KEY_FOCUSED.load(Ordering::SeqCst) || MACRO_VAL_FOCUSED.load(Ordering::SeqCst)) {
                 let ctrl = (GetKeyState(VK_CONTROL as i32) as u16 & 0x8000) != 0;
                 let vk = wparam as usize;
                 if ctrl && vk == 0x56 /* 'V' */ {
@@ -1423,7 +1458,7 @@ unsafe extern "system" fn settings_wnd_proc(
                         return 0;
                     }
                 }
-            } else if page == 1 && (MACRO_KEY_FOCUSED.load(Ordering::SeqCst) || MACRO_VAL_FOCUSED.load(Ordering::SeqCst)) {
+            } else if page == 6 && (MACRO_KEY_FOCUSED.load(Ordering::SeqCst) || MACRO_VAL_FOCUSED.load(Ordering::SeqCst)) {
                 let ch_code = wparam as u16;
                 let is_key_box = MACRO_KEY_FOCUSED.load(Ordering::SeqCst);
                 if ch_code == 0x08 {
@@ -1522,18 +1557,13 @@ fn get_max_scroll_for_page(page: u8) -> i32 {
                 }
             };
             if !has_query {
-                80
+                154
             } else {
                 let total_bottom = 140 + (count as i32) * 74 + 20;
                 (total_bottom - 570).max(0)
             }
         }
-        1 => {
-            let count = GLOBAL_STATE.lock().unwrap().config.macros.len() as i32;
-            let list_h = if count == 0 { 36 } else { count * 42 };
-            let total_bottom = 820 + list_h + 16;
-            (total_bottom - 570).max(134)
-        }
+        1 => 180,
         2 => {
             let anim_p1 = SWITCH_KEY_ANIM.load(Ordering::SeqCst) as f32 / 1000.0;
             let ease1 = 1.0 - (1.0 - anim_p1).powi(3);
@@ -1560,6 +1590,12 @@ fn get_max_scroll_for_page(page: u8) -> i32 {
             let h2 = (68.0 + 64.0 * ease2).round() as i32;
 
             let total_bottom = 86 + h1 + 14 + h2 + 14 + 68 + 24;
+            (total_bottom - 570).max(0)
+        }
+        6 => {
+            let count = GLOBAL_STATE.lock().unwrap().config.macros.len() as i32;
+            let list_h = if count == 0 { 44 } else { count * 48 };
+            let total_bottom = 354 + list_h + 24;
             (total_bottom - 570).max(0)
         }
         _ => 0,
@@ -1668,6 +1704,10 @@ fn get_hovered_item(x: i32, y: i32, client_w: i32, page: u8) -> i32 {
             if x >= card_x && x <= card_right && y_content >= 534 && y_content <= 596 {
                 return 13;
             }
+            // Menu item 6: Gõ tắt (Viết tắt): y = 608..670
+            if x >= card_x && x <= card_right && y_content >= 608 && y_content <= 670 {
+                return 16;
+            }
         } else {
             let query = {
                 if let std::result::Result::Ok(q) = SEARCH_QUERY.try_lock() {
@@ -1727,24 +1767,8 @@ fn get_hovered_item(x: i32, y: i32, client_w: i32, page: u8) -> i32 {
                     }
                 }
             }
-            if x >= right_ctrl - 248 && x <= right_ctrl && y_content >= 624 && y_content <= 674 {
+            if x >= card_x + 20 && x <= right_ctrl && y_content >= 678 && y_content <= 724 {
                 return 48;
-            }
-            // Card 4: Gõ tắt
-            if x >= right_ctrl - 52 && x <= right_ctrl && y_content >= 712 && y_content <= 756 {
-                return 49;
-            }
-            if x >= right_ctrl - 64 && x <= right_ctrl && y_content >= 774 && y_content <= 808 {
-                return 51; // Nút Thêm macro
-            }
-            let count = GLOBAL_STATE.lock().unwrap().config.macros.len();
-            for i in 0..count {
-                let row_y = 820 + (i as i32) * 42;
-                if y_content >= row_y && y_content <= row_y + 34 {
-                    if (x >= right_ctrl - 86 && x <= right_ctrl - 36) || (x >= right_ctrl - 28 && x <= right_ctrl) {
-                        return 100 + (i as i32);
-                    }
-                }
             }
         } else if page == 2 {
             // Cài đặt HoyuKey:
@@ -1883,6 +1907,37 @@ fn get_hovered_item(x: i32, y: i32, client_w: i32, page: u8) -> i32 {
             if x >= right_ctrl - 52 && x <= right_ctrl && y_content >= card3_y + 10 && y_content <= card3_y + 54 {
                 return 75;
             }
+        } else if page == 6 {
+            // Card 1: Bật gõ tắt (y = 86..158)
+            if x >= right_ctrl - 52 && x <= right_ctrl && y_content >= 96 && y_content <= 140 {
+                return 49;
+            }
+            // Card 2: Ô nhập (y = 248..288)
+            if y_content >= 248 && y_content <= 288 {
+                let left_text = card_x + 20;
+                if x >= left_text && x <= left_text + 120 {
+                    return 77; // IDC_IBEAM
+                }
+                if x >= left_text + 128 && x <= right_ctrl - 76 {
+                    return 78; // IDC_IBEAM
+                }
+                if x >= right_ctrl - 68 && x <= right_ctrl {
+                    return 52; // Nút Thêm (IDC_HAND)
+                }
+            }
+            // Card 3: Danh sách từ viết tắt (y = 354..)
+            let count = GLOBAL_STATE.lock().unwrap().config.macros.len();
+            for i in 0..count {
+                let row_y = 354 + (i as i32) * 48;
+                if y_content >= row_y && y_content <= row_y + 40 {
+                    if x >= right_ctrl - 88 && x <= right_ctrl - 36 {
+                        return 200 + (i as i32); // IDC_HAND
+                    }
+                    if x >= right_ctrl - 30 && x <= right_ctrl {
+                        return 400 + (i as i32); // IDC_HAND
+                    }
+                }
+            }
         }
     }
 
@@ -2018,6 +2073,11 @@ fn handle_mouse_click(hwnd: HWND, x: i32, y: i32, client_w: i32) {
                 start_page_transition(hwnd, 3, 1);
                 return;
             }
+
+            if x >= card_x && x <= card_right && y_content >= 608 && y_content <= 670 {
+                start_page_transition(hwnd, 6, 1);
+                return;
+            }
         } else {
             // --- XỬ LÝ CLICK CÁC MỤC KẾT QUẢ TÌM KIẾM ---
             let query = {
@@ -2101,80 +2161,23 @@ fn handle_mouse_click(hwnd: HWND, x: i32, y: i32, client_w: i32) {
 
                 }
             }
-            let cs_tab_x = right_ctrl - 248;
-            if y_content >= 624 && y_content <= 674 {
-                if x >= cs_tab_x && x < cs_tab_x + 84 {
+            let left_text = card_x + 20;
+            let cs_total_w = card_w - 40;
+            let cs_tab_w = (cs_total_w - 8) / 3;
+            if y_content >= 678 && y_content <= 724 && x >= left_text && x <= left_text + cs_total_w {
+                let rel_x = x - (left_text + 4);
+                if rel_x < cs_tab_w {
                     if state.config.charset != Charset::Unicode {
                         state.config.charset = Charset::Unicode;
                         changed = true;
                     }
-                } else if x >= cs_tab_x + 84 && x < cs_tab_x + 168 {
+                } else if rel_x < cs_tab_w * 2 {
                     if state.config.charset != Charset::Tcvn3 {
                         state.config.charset = Charset::Tcvn3;
                         changed = true;
                     }
-                } else if x >= cs_tab_x + 168 && x <= right_ctrl {
-                    if state.config.charset != Charset::VniWindows {
-                        state.config.charset = Charset::VniWindows;
-                        changed = true;
-                    }
-                }
-            }
-
-            // Card 4: Gõ tắt (Viết tắt)
-            let left_text = card_x + 20;
-            if x >= right_ctrl - 52 && x <= right_ctrl && y_content >= 712 && y_content <= 756 {
-                state.config.macro_enabled = !state.config.macro_enabled;
-                changed = true;
-            } else if y_content >= 774 && y_content <= 808 {
-                if x >= left_text && x <= left_text + 110 {
-                    MACRO_KEY_FOCUSED.store(true, Ordering::SeqCst);
-                    MACRO_VAL_FOCUSED.store(false, Ordering::SeqCst);
-                    drop(state);
-                    unsafe { InvalidateRect(hwnd, null_mut(), 0); }
-                    return;
-                } else if x >= left_text + 118 && x <= right_ctrl - 72 {
-                    MACRO_KEY_FOCUSED.store(false, Ordering::SeqCst);
-                    MACRO_VAL_FOCUSED.store(true, Ordering::SeqCst);
-                    drop(state);
-                    unsafe { InvalidateRect(hwnd, null_mut(), 0); }
-                    return;
-                } else if x >= right_ctrl - 64 && x <= right_ctrl {
-                    let k = MACRO_KEY_TEXT.lock().unwrap().trim().to_string();
-                    let v = MACRO_VAL_TEXT.lock().unwrap().clone();
-                    if !k.is_empty() && !v.is_empty() {
-                        if let Some(existing) = state.config.macros.iter_mut().find(|m| m.key == k) {
-                            existing.value = v;
-                            existing.enabled = true;
-                        } else {
-                            state.config.macros.push(MacroEntry { key: k, value: v, enabled: true });
-                        }
-                        MACRO_KEY_TEXT.lock().unwrap().clear();
-                        MACRO_VAL_TEXT.lock().unwrap().clear();
-                        changed = true;
-                    }
-                    MACRO_KEY_FOCUSED.store(false, Ordering::SeqCst);
-                    MACRO_VAL_FOCUSED.store(false, Ordering::SeqCst);
-                }
-            } else {
-                MACRO_KEY_FOCUSED.store(false, Ordering::SeqCst);
-                MACRO_VAL_FOCUSED.store(false, Ordering::SeqCst);
-                let mut remove_idx: Option<usize> = None;
-                for i in 0..state.config.macros.len() {
-                    let row_y = 820 + (i as i32) * 42;
-                    if y_content >= row_y && y_content <= row_y + 34 {
-                        if x >= right_ctrl - 86 && x <= right_ctrl - 36 {
-                            state.config.macros[i].enabled = !state.config.macros[i].enabled;
-                            changed = true;
-                            break;
-                        } else if x >= right_ctrl - 28 && x <= right_ctrl {
-                            remove_idx = Some(i);
-                            break;
-                        }
-                    }
-                }
-                if let Some(idx) = remove_idx {
-                    state.config.macros.remove(idx);
+                } else if state.config.charset != Charset::VniWindows {
+                    state.config.charset = Charset::VniWindows;
                     changed = true;
                 }
             }
@@ -2331,6 +2334,76 @@ fn handle_mouse_click(hwnd: HWND, x: i32, y: i32, client_w: i32) {
             if !clicked_pause_box {
                 if PAUSE_SHORTCUT_INPUT_FOCUSED.swap(false, Ordering::SeqCst) {
                     unsafe { InvalidateRect(hwnd, null_mut(), 0); }
+                }
+            }
+        } else if page == 6 {
+            let left_text = card_x + 20;
+            if x >= right_ctrl - 52 && x <= right_ctrl && y_content >= 96 && y_content <= 140 {
+                state.config.macro_enabled = !state.config.macro_enabled;
+                changed = true;
+            } else if y_content >= 248 && y_content <= 288 {
+                if x >= left_text && x <= left_text + 120 {
+                    MACRO_KEY_FOCUSED.store(true, Ordering::SeqCst);
+                    MACRO_VAL_FOCUSED.store(false, Ordering::SeqCst);
+                    CARET_BLINK_ON.store(true, Ordering::SeqCst);
+                    drop(state);
+                    unsafe {
+                        SetTimer(hwnd, TIMER_ID_CARET, 500, None);
+                        InvalidateRect(hwnd, null_mut(), 0);
+                    }
+                    return;
+                } else if x >= left_text + 128 && x <= right_ctrl - 76 {
+                    MACRO_KEY_FOCUSED.store(false, Ordering::SeqCst);
+                    MACRO_VAL_FOCUSED.store(true, Ordering::SeqCst);
+                    CARET_BLINK_ON.store(true, Ordering::SeqCst);
+                    drop(state);
+                    unsafe {
+                        SetTimer(hwnd, TIMER_ID_CARET, 500, None);
+                        InvalidateRect(hwnd, null_mut(), 0);
+                    }
+                    return;
+                } else if x >= right_ctrl - 68 && x <= right_ctrl {
+                    let k = MACRO_KEY_TEXT.lock().unwrap().trim().to_string();
+                    let v = MACRO_VAL_TEXT.lock().unwrap().clone();
+                    if !k.is_empty() && !v.is_empty() {
+                        if let Some(existing) = state.config.macros.iter_mut().find(|m| m.key == k) {
+                            existing.value = v;
+                            existing.enabled = true;
+                        } else {
+                            state.config.macros.push(MacroEntry { key: k, value: v, enabled: true });
+                            MACRO_ITEM_PROGRESS.lock().unwrap().push(1000);
+                        }
+                        MACRO_KEY_TEXT.lock().unwrap().clear();
+                        MACRO_VAL_TEXT.lock().unwrap().clear();
+                        changed = true;
+                    }
+                    MACRO_KEY_FOCUSED.store(false, Ordering::SeqCst);
+                    MACRO_VAL_FOCUSED.store(false, Ordering::SeqCst);
+                }
+            } else {
+                MACRO_KEY_FOCUSED.store(false, Ordering::SeqCst);
+                MACRO_VAL_FOCUSED.store(false, Ordering::SeqCst);
+                let mut remove_idx: Option<usize> = None;
+                for i in 0..state.config.macros.len() {
+                    let row_y = 354 + (i as i32) * 48;
+                    if y_content >= row_y && y_content <= row_y + 40 {
+                        if x >= right_ctrl - 88 && x <= right_ctrl - 36 {
+                            state.config.macros[i].enabled = !state.config.macros[i].enabled;
+                            changed = true;
+                            break;
+                        } else if x >= right_ctrl - 30 && x <= right_ctrl {
+                            remove_idx = Some(i);
+                            break;
+                        }
+                    }
+                }
+                if let Some(idx) = remove_idx {
+                    state.config.macros.remove(idx);
+                    let mut item_prog = MACRO_ITEM_PROGRESS.lock().unwrap();
+                    if idx < item_prog.len() {
+                        item_prog.remove(idx);
+                    }
+                    changed = true;
                 }
             }
         }
@@ -2947,6 +3020,17 @@ unsafe fn render_page_elements(
             draw_gdip_text(graphics, font_desc, "Phiên bản, kiểm tra cập nhật và nhật ký", left_text + 52, 568 - sy + home_anim_y, ARGB_TEXT_MUTED, false);
             let arrow4_color = if hover_id == 13 { ARGB_TEXT_PRIMARY } else { ARGB_TEXT_MUTED };
             draw_vector_chevron_right(graphics, right_ctrl - 12, 565 - sy + home_anim_y, arrow4_color);
+
+            // 10. Menu item 6: Gõ tắt (Viết tắt) (y = 608..670, h = 62)
+            let menu5_bg = if hover_id == 16 { ARGB_CARD_HOVER } else { ARGB_CARD_BG };
+            gdiplus_draw_rounded_card(graphics, card_x, 608 - sy + home_anim_y, card_w, 62, 10, menu5_bg, ARGB_CARD_BORDER, 1.0);
+            gdiplus_draw_rounded_card(graphics, left_text, 619 - sy + home_anim_y, 40, 40, 20, ARGB_PILL_TRACK, ARGB_CARD_BORDER, 1.0);
+            draw_vector_pen_icon(graphics, left_text + 20, 639 - sy + home_anim_y, ARGB_TEXT_PRIMARY);
+
+            draw_gdip_text(graphics, font_bold, "Gõ tắt (Viết tắt)", left_text + 52, 618 - sy + home_anim_y, ARGB_TEXT_PRIMARY, false);
+            draw_gdip_text(graphics, font_desc, "Bật/tắt toàn bộ hoặc từng từ viết tắt khi ngắt từ", left_text + 52, 642 - sy + home_anim_y, ARGB_TEXT_MUTED, false);
+            let arrow5_color = if hover_id == 16 { ARGB_TEXT_PRIMARY } else { ARGB_TEXT_MUTED };
+            draw_vector_chevron_right(graphics, right_ctrl - 12, 639 - sy + home_anim_y, arrow5_color);
         } else {
             // Render Search Results with slide-in animation:
             let search_anim_p = SEARCH_ANIM_PROGRESS.load(Ordering::SeqCst) as f32 / 1000.0;
@@ -3086,81 +3170,26 @@ unsafe fn render_page_elements(
             let simple_progress = if is_vni { 0.0 } else { SIMPLE_TELEX_PROGRESS.load(Ordering::SeqCst) as f32 / 1000.0 };
             draw_animated_switch(graphics, right_ctrl - 50, 554 - sy, simple_progress);
 
-            // Card 3: Bảng mã (y = 614..690, cao 76px)
-            gdiplus_draw_rounded_card(graphics, card_x, 614 - sy, card_w, 76, 10, ARGB_CARD_BG, ARGB_CARD_BORDER, 1.0);
-            draw_gdip_text(graphics, font_bold, "Bảng mã", left_text, 627 - sy, ARGB_TEXT_PRIMARY, false);
-            draw_gdip_text(graphics, font_desc, "Unicode, TCVN3 hoặc VNI-Windows", left_text, 653 - sy, ARGB_TEXT_MUTED, false);
+            // Card 3: Bảng mã (y = 614..736, cao 122px - đặt 3 tab xuống dòng riêng cho thoáng)
+            gdiplus_draw_rounded_card(graphics, card_x, 614 - sy, card_w, 122, 10, ARGB_CARD_BG, ARGB_CARD_BORDER, 1.0);
+            draw_gdip_text(graphics, font_bold, "Bảng mã", left_text, 626 - sy, ARGB_TEXT_PRIMARY, false);
+            draw_gdip_text(graphics, font_desc, "Chọn bảng mã xuất ký tự (mặc định Unicode)", left_text, 650 - sy, ARGB_TEXT_MUTED, false);
 
             let charset_progress = CHARSET_PROGRESS.load(Ordering::SeqCst) as f32 / 1000.0;
+            let cs_total_w = card_w - 40;
+            let cs_tab_w = (cs_total_w - 8) / 3;
             draw_animated_tabs(
                 graphics,
-                right_ctrl - 248,
-                630 - sy,
-                &["Unicode", "TCVN3", "VNI"],
-                80,
-                36,
+                left_text,
+                680 - sy,
+                &["Unicode", "TCVN3", "VNI-Windows"],
+                cs_tab_w,
+                34,
                 charset_progress,
                 font_tab,
                 true,
                 255,
             );
-
-            // Card 4: Gõ tắt (Viết tắt) (y = 702..)
-            let macro_count = config.macros.len() as i32;
-            let list_h = if macro_count == 0 { 36 } else { macro_count * 42 };
-            let card4_h = 118 + list_h + 10;
-            gdiplus_draw_rounded_card(graphics, card_x, 702 - sy, card_w, card4_h, 10, ARGB_CARD_BG, ARGB_CARD_BORDER, 1.0);
-            draw_gdip_text(graphics, font_bold, "Gõ tắt (Viết tắt)", left_text, 715 - sy, ARGB_TEXT_PRIMARY, false);
-            draw_gdip_text(graphics, font_desc, "Bật/tắt toàn bộ hoặc từng từ viết tắt khi ngắt từ", left_text, 739 - sy, ARGB_TEXT_MUTED, false);
-            let macro_progress = MACRO_ENABLED_PROGRESS.load(Ordering::SeqCst) as f32 / 1000.0;
-            draw_animated_switch(graphics, right_ctrl - 50, 720 - sy, macro_progress);
-
-            // Ô nhập Từ tắt + Nội dung thay thế + Nút Thêm
-            let key_focused = MACRO_KEY_FOCUSED.load(Ordering::SeqCst);
-            let val_focused = MACRO_VAL_FOCUSED.load(Ordering::SeqCst);
-            let key_text = MACRO_KEY_TEXT.lock().unwrap().clone();
-            let val_text = MACRO_VAL_TEXT.lock().unwrap().clone();
-
-            let key_border = if key_focused { ARGB_WHITE } else { ARGB_CARD_BORDER };
-            let val_border = if val_focused { ARGB_WHITE } else { ARGB_CARD_BORDER };
-            gdiplus_draw_rounded_card(graphics, left_text, 774 - sy, 110, 34, 6, ARGB_PILL_TRACK, key_border, 1.0);
-            if key_text.is_empty() {
-                draw_gdip_text(graphics, font_desc, "Từ tắt (ko)", left_text + 10, 782 - sy, ARGB_TEXT_MUTED, false);
-            } else {
-                draw_gdip_text(graphics, font_desc, &key_text, left_text + 10, 782 - sy, ARGB_TEXT_PRIMARY, false);
-            }
-
-            let val_x = left_text + 118;
-            let val_w = (right_ctrl - 72) - val_x;
-            gdiplus_draw_rounded_card(graphics, val_x, 774 - sy, val_w, 34, 6, ARGB_PILL_TRACK, val_border, 1.0);
-            if val_text.is_empty() {
-                draw_gdip_text(graphics, font_desc, "Thay thế (không)", val_x + 10, 782 - sy, ARGB_TEXT_MUTED, false);
-            } else {
-                draw_gdip_text(graphics, font_desc, &val_text, val_x + 10, 782 - sy, ARGB_TEXT_PRIMARY, false);
-            }
-
-            let add_bg = if hover_id == 51 { ARGB_WHITE_HOVER } else { ARGB_WHITE };
-            gdiplus_draw_rounded_card(graphics, right_ctrl - 64, 774 - sy, 64, 34, 6, add_bg, add_bg, 1.0);
-            draw_gdip_text_centered(graphics, font_tab, "Thêm", right_ctrl - 64, 774 - sy, 64, 34, ARGB_TEXT_DARK);
-
-            if config.macros.is_empty() {
-                draw_gdip_text(graphics, font_desc, "Chưa có từ viết tắt nào.", left_text, 822 - sy, ARGB_TEXT_MUTED, false);
-            } else {
-                for (i, m) in config.macros.iter().enumerate() {
-                    let row_y = 820 + (i as i32) * 42;
-                    gdiplus_draw_line(graphics, left_text, row_y - 4 - sy, right_ctrl, row_y - 4 - sy, ARGB_DIVIDER, 1.0);
-                    let label = format!("{}  →  {}", m.key, m.value);
-                    let text_col = if config.macro_enabled && m.enabled { ARGB_TEXT_PRIMARY } else { ARGB_TEXT_MUTED };
-                    draw_gdip_text(graphics, font_desc, &label, left_text, row_y + 8 - sy, text_col, false);
-
-                    let item_prog = if m.enabled { 1.0 } else { 0.0 };
-                    draw_animated_switch(graphics, right_ctrl - 84, row_y + 3 - sy, item_prog);
-
-                    let del_bg = if hover_id == 100 + (i as i32) { 0xFF3A2428 } else { ARGB_PILL_TRACK };
-                    gdiplus_draw_rounded_card(graphics, right_ctrl - 28, row_y + 3 - sy, 28, 28, 6, del_bg, ARGB_CARD_BORDER, 1.0);
-                    draw_gdip_text_centered(graphics, font_desc, "×", right_ctrl - 28, row_y + 3 - sy, 28, 28, ARGB_TEXT_MUTED);
-                }
-            }
         } else if page == 2 {
             let anim_sw = SWITCH_KEY_ANIM.load(Ordering::SeqCst) as f32 / 1000.0;
             let ease_sw = 1.0 - (1.0 - anim_sw).powi(3);
@@ -3506,6 +3535,89 @@ unsafe fn render_page_elements(
             draw_gdip_text(graphics, font_desc, "Tự động khôi phục chế độ E / V riêng cho từng cửa sổ ứng dụng", left_text, card3_y + 36, ARGB_TEXT_MUTED, false);
             let remember_p = REMEMBER_APP_PROGRESS.load(Ordering::SeqCst) as f32 / 1000.0;
             draw_animated_switch(graphics, right_ctrl - 50, card3_y + 18, remember_p);
+        } else if page == 6 {
+            // TRANG RIÊNG: GÕ TẮT (VIẾT TẮT)
+            // Card 1: Bật gõ tắt (y = 86..158, h = 72)
+            gdiplus_draw_rounded_card(graphics, card_x, 86 - sy, card_w, 72, 10, ARGB_CARD_BG, ARGB_CARD_BORDER, 1.0);
+            draw_gdip_text(graphics, font_bold, "Bật gõ tắt", left_text, 98 - sy, ARGB_TEXT_PRIMARY, false);
+            draw_gdip_text(graphics, font_desc, "Tự động mở rộng từ viết tắt khi gõ dấu cách hoặc ngắt từ", left_text, 122 - sy, ARGB_TEXT_MUTED, false);
+            let macro_progress = MACRO_ENABLED_PROGRESS.load(Ordering::SeqCst) as f32 / 1000.0;
+            draw_animated_switch(graphics, right_ctrl - 50, 104 - sy, macro_progress);
+
+            // Card 2: Thêm từ viết tắt (y = 170..304, h = 134)
+            gdiplus_draw_rounded_card(graphics, card_x, 170 - sy, card_w, 134, 10, ARGB_CARD_BG, ARGB_CARD_BORDER, 1.0);
+            draw_gdip_text(graphics, font_bold, "Thêm từ viết tắt", left_text, 182 - sy, ARGB_TEXT_PRIMARY, false);
+            draw_gdip_text(graphics, font_desc, "Nhập từ viết tắt và nội dung thay thế (Tab để chuyển ô, Enter để thêm)", left_text, 206 - sy, ARGB_TEXT_MUTED, false);
+            gdiplus_draw_line(graphics, left_text, 236 - sy, right_ctrl, 236 - sy, ARGB_DIVIDER, 1.0);
+
+            let key_focused = MACRO_KEY_FOCUSED.load(Ordering::SeqCst);
+            let val_focused = MACRO_VAL_FOCUSED.load(Ordering::SeqCst);
+            let blink_on = CARET_BLINK_ON.load(Ordering::SeqCst);
+            let key_text = MACRO_KEY_TEXT.lock().unwrap().clone();
+            let val_text = MACRO_VAL_TEXT.lock().unwrap().clone();
+
+            let key_border = if key_focused { ARGB_WHITE } else { ARGB_CARD_BORDER };
+            let val_border = if val_focused { ARGB_WHITE } else { ARGB_CARD_BORDER };
+
+            gdiplus_draw_rounded_card(graphics, left_text, 248 - sy, 120, 40, 6, ARGB_PILL_TRACK, key_border, 1.0);
+            let key_disp = if key_focused {
+                if blink_on { format!("{}|", key_text) } else { key_text.clone() }
+            } else if key_text.is_empty() {
+                "Từ tắt (ko)".to_string()
+            } else {
+                key_text.clone()
+            };
+            let key_col = if !key_focused && key_text.is_empty() { ARGB_STATUS_MUTED } else { ARGB_TEXT_PRIMARY };
+            draw_gdip_text_centered(graphics, font_desc, &key_disp, left_text + 8, 248 - sy, 104, 40, key_col);
+
+            let val_x = left_text + 128;
+            let val_w = (right_ctrl - 76) - val_x;
+            gdiplus_draw_rounded_card(graphics, val_x, 248 - sy, val_w, 40, 6, ARGB_PILL_TRACK, val_border, 1.0);
+            let val_disp = if val_focused {
+                if blink_on { format!("{}|", val_text) } else { val_text.clone() }
+            } else if val_text.is_empty() {
+                "Nội dung thay thế (không)".to_string()
+            } else {
+                val_text.clone()
+            };
+            let val_col = if !val_focused && val_text.is_empty() { ARGB_STATUS_MUTED } else { ARGB_TEXT_PRIMARY };
+            draw_gdip_text_centered(graphics, font_desc, &val_disp, val_x + 8, 248 - sy, val_w - 16, 40, val_col);
+
+            let add_bg = if hover_id == 52 { ARGB_WHITE_HOVER } else { ARGB_WHITE };
+            gdiplus_draw_rounded_card(graphics, right_ctrl - 68, 248 - sy, 68, 40, 6, add_bg, add_bg, 1.0);
+            draw_gdip_text_centered(graphics, font_tab, "Thêm", right_ctrl - 68, 248 - sy, 68, 40, ARGB_TEXT_DARK);
+
+            // Card 3: Danh sách từ viết tắt (y = 316..)
+            draw_gdip_text(graphics, font_section, "DANH SÁCH TỪ VIẾT TẮT", card_x + 4, 322 - sy, ARGB_STATUS_MUTED, false);
+            let count = config.macros.len() as i32;
+            let list_h = if count == 0 { 48 } else { count * 48 + 8 };
+            gdiplus_draw_rounded_card(graphics, card_x, 346 - sy, card_w, list_h, 10, ARGB_CARD_BG, ARGB_CARD_BORDER, 1.0);
+
+            if config.macros.is_empty() {
+                draw_gdip_text(graphics, font_desc, "Chưa có từ viết tắt nào.", left_text, 360 - sy, ARGB_TEXT_MUTED, false);
+            } else {
+                let item_progs = MACRO_ITEM_PROGRESS.lock().unwrap().clone();
+                for (i, m) in config.macros.iter().enumerate() {
+                    let row_y = 354 + (i as i32) * 48;
+                    if i > 0 {
+                        gdiplus_draw_line(graphics, left_text, row_y - 4 - sy, right_ctrl, row_y - 4 - sy, ARGB_DIVIDER, 1.0);
+                    }
+                    let label = format!("{}  →  {}", m.key, m.value);
+                    let text_col = if config.macro_enabled && m.enabled { ARGB_TEXT_PRIMARY } else { ARGB_TEXT_MUTED };
+                    draw_gdip_text(graphics, font_desc, &label, left_text, row_y + 10 - sy, text_col, false);
+
+                    let item_p = if config.macro_enabled {
+                        item_progs.get(i).copied().unwrap_or(if m.enabled { 1000 } else { 0 }) as f32 / 1000.0
+                    } else {
+                        0.0
+                    };
+                    draw_animated_switch(graphics, right_ctrl - 86, row_y + 6 - sy, item_p);
+
+                    let del_bg = if hover_id == 400 + (i as i32) { 0xFF3A2428 } else { ARGB_PILL_TRACK };
+                    gdiplus_draw_rounded_card(graphics, right_ctrl - 30, row_y + 6 - sy, 30, 30, 6, del_bg, ARGB_CARD_BORDER, 1.0);
+                    draw_gdip_text_centered(graphics, font_desc, "×", right_ctrl - 30, row_y + 6 - sy, 30, 30, ARGB_TEXT_MUTED);
+                }
+            }
         }
 
         // ========================================================
@@ -3523,6 +3635,7 @@ unsafe fn render_page_elements(
             3 => "GIỚI THIỆU",
             4 => "HỖ TRỢ VIẾT",
             5 => "NÂNG CAO",
+            6 => "GÕ TẮT (VIẾT TẮT)",
             _ => "",
         };
         draw_gdip_text(graphics, font_sub_title, sub_title, card_x + 54, 23, ARGB_TEXT_PRIMARY, false);
@@ -3858,14 +3971,14 @@ unsafe fn draw_animated_tabs(
     let border_color = if enabled { ARGB_CARD_BORDER } else { 0xFF24242A };
     gdiplus_draw_rounded_card(graphics, x, y, total_w, total_h, 8, apply_alpha(track_bg), apply_alpha(border_color), 1.0);
 
-    let pill_curr_x = (x + 4) as f32 + (tab_w as f32) * progress;
+    let pill_curr_x = (x + 4) as f32 + ((tab_w * (count - 1)) as f32) * progress;
     let pill_y = y + 4;
 
     let pill_bg = if enabled { ARGB_WHITE } else { 0xFF2A2A32 };
     let pill_border = if enabled { ARGB_WHITE } else { 0xFF2A2A32 };
     gdiplus_draw_rounded_card(graphics, pill_curr_x.round() as i32, pill_y, tab_w, tab_h, 6, apply_alpha(pill_bg), apply_alpha(pill_border), 1.0);
 
-    let active_idx = progress.round() as usize;
+    let active_idx = (progress * ((count - 1) as f32)).round() as usize;
     for (i, label) in tabs.iter().enumerate() {
         let is_active = i == active_idx;
         let color = if enabled {
