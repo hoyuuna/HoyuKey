@@ -8,7 +8,7 @@ pub mod telex;
 pub mod vietnamese;
 pub mod vni;
 
-pub use config::{InputMethod, TypingConfig};
+pub use config::{Charset, InputMethod, MacroEntry, TypingConfig};
 pub use delta::{compute_minimal_delta, MinimalDelta};
 pub use engine::{
     is_modification_behind_caret, is_valid_vietnamese_syllable, is_word_boundary, Engine,

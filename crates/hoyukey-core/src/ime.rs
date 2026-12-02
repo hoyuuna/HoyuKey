@@ -1,8 +1,9 @@
 // hoyukey-core: Vietnamese IME state machine
 
+use crate::config::Charset;
 use crate::syllable_table::{
-    ascii_to_vn_lexi, is_valid_cv, is_valid_cvc, lookup_cseq, lookup_vseq, ConSeq, VnLexiName,
-    VowelSeq, CSEQ_LIST, VSEQ_LIST,
+    ascii_to_vn_lexi, encode_lexi, encoded_len, is_valid_cv, is_valid_cvc, lookup_cseq,
+    lookup_vseq, ConSeq, VnLexiName, VowelSeq, CSEQ_LIST, VSEQ_LIST,
 };
 
 const MAX_IME_BUFFER: usize = 128;
@@ -18,6 +19,7 @@ pub enum ImeInputMethod {
 pub struct ImeOptions {
     pub viet_key: bool,
     pub input_method: ImeInputMethod,
+    pub charset: Charset,
     pub free_marking: bool,
     pub modern_style: bool,
     pub spell_check_enabled: bool,
@@ -29,6 +31,7 @@ impl Default for ImeOptions {
         Self {
             viet_key: true,
             input_method: ImeInputMethod::Telex,
+            charset: Charset::Unicode,
             free_marking: true,
             modern_style: true,
             spell_check_enabled: true,
@@ -296,7 +299,7 @@ impl ImeEngine {
         start += 1;
         let mut s = String::new();
         for i in start..=self.current {
-            s.push(self.render_entry(self.buffer[i as usize]));
+            self.render_entry_into(self.buffer[i as usize], &mut s);
         }
         s
     }
@@ -317,14 +320,24 @@ impl ImeEngine {
         s
     }
 
-    fn render_entry(&self, e: WordInfo) -> char {
-        if e.vn_sym != VnLexiName::vnl_nonVnChar {
-            let c = e.vn_sym.with_tone_and_caps(e.caps, e.tone);
-            if c != '\0' {
-                return c;
-            }
+    fn render_entry_into(&self, e: WordInfo, out: &mut String) {
+        let (c1, c2) = encode_lexi(e.vn_sym, e.caps, e.tone, e.key_code, self.options.charset);
+        out.push(c1);
+        if let Some(c) = c2 {
+            out.push(c);
         }
-        e.key_code
+    }
+
+    fn seq_steps(&self, first: isize, last: isize) -> usize {
+        if last < first {
+            return 0;
+        }
+        let mut steps = 0;
+        for i in first..=last {
+            let e = self.buffer[i as usize];
+            steps += encoded_len(e.vn_sym, e.caps, e.tone, e.key_code, self.options.charset);
+        }
+        steps
     }
 
     fn prepare_buffer(&mut self) {
@@ -367,7 +380,7 @@ impl ImeEngine {
     fn mark_change(&mut self, pos: isize) {
         if pos < self.change_pos {
             if pos >= 0 && self.change_pos > pos {
-                self.backs += (self.change_pos - pos) as usize;
+                self.backs += self.seq_steps(pos, self.change_pos - 1);
             }
             self.change_pos = pos;
         }
@@ -441,9 +454,11 @@ impl ImeEngine {
         }
 
         if !self.output_written {
+            let mut buf = String::new();
             for i in self.change_pos..=self.current {
-                self.out_buf.push(self.render_entry(self.buffer[i as usize]));
+                self.render_entry_into(self.buffer[i as usize], &mut buf);
             }
+            self.out_buf = buf;
         }
 
         ImeOutput {
@@ -514,7 +529,7 @@ impl ImeEngine {
 
         let mut text = String::new();
         for i in self.change_pos..=self.current {
-            text.push(self.render_entry(self.buffer[i as usize]));
+            self.render_entry_into(self.buffer[i as usize], &mut text);
         }
         ImeOutput {
             backs: self.backs,

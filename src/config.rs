@@ -1,4 +1,4 @@
-pub use hoyukey_core::config::{InputMethod, TypingConfig};
+pub use hoyukey_core::config::{Charset, InputMethod, MacroEntry, TypingConfig};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SwitchKey {
@@ -142,18 +142,60 @@ impl Config {
         }
 
         config.start_with_windows = crate::autostart::is_autostart_enabled();
+        config.load_macros();
         config
+    }
+
+    fn macros_path_from_config(cfg_path: &std::path::Path) -> std::path::PathBuf {
+        cfg_path.with_file_name("macros.txt")
+    }
+
+    fn load_macros(&mut self) {
+        for opt_path in [Self::config_path(), Self::appdata_config_path()] {
+            if let Some(cfg_path) = opt_path {
+                let mpath = Self::macros_path_from_config(&cfg_path);
+                if mpath.exists() {
+                    if let Ok(content) = std::fs::read_to_string(&mpath) {
+                        self.macros.clear();
+                        for line in content.lines() {
+                            let mut parts = line.splitn(3, '\t');
+                            if let (Some(en), Some(k), Some(v)) = (parts.next(), parts.next(), parts.next()) {
+                                if !k.is_empty() {
+                                    self.macros.push(MacroEntry {
+                                        key: k.to_string(),
+                                        value: v.replace("\\n", "\n").replace("\\t", "\t"),
+                                        enabled: en != "0",
+                                    });
+                                }
+                            }
+                        }
+                        return;
+                    }
+                }
+            }
+        }
     }
 
     /// Lưu cấu hình: Ưu tiên lưu ngay cạnh file .exe, tự động dự phòng sang AppData nếu thư mục file .exe bị cấm ghi
     pub fn save(&self) {
+        let mut macro_buf = String::new();
+        for m in &self.macros {
+            let k = m.key.replace('\t', " ").replace('\n', "");
+            let v = m.value.replace('\t', "\\t").replace('\n', "\\n");
+            macro_buf.push_str(if m.enabled { "1\t" } else { "0\t" });
+            macro_buf.push_str(&k);
+            macro_buf.push('\t');
+            macro_buf.push_str(&v);
+            macro_buf.push('\n');
+        }
+
         if let Some(path) = Self::config_path() {
             let json = self.to_json_string();
-            if let Err(_) = std::fs::write(&path, &json) {
-                // Dự phòng: Ghi vào AppData nếu thư mục exe bị write-protected
-                if let Some(appdata_path) = Self::appdata_config_path() {
-                    let _ = std::fs::write(appdata_path, json);
-                }
+            if std::fs::write(&path, &json).is_ok() {
+                let _ = std::fs::write(Self::macros_path_from_config(&path), &macro_buf);
+            } else if let Some(appdata_path) = Self::appdata_config_path() {
+                let _ = std::fs::write(&appdata_path, json);
+                let _ = std::fs::write(Self::macros_path_from_config(&appdata_path), &macro_buf);
             }
         }
     }
@@ -162,11 +204,16 @@ impl Config {
         let escaped_browser_apps = self.browser_apps.replace('\\', "\\\\").replace('"', "\\\"");
         let escaped_pause_apps = self.pause_shortcut_apps.replace('\\', "\\\\").replace('"', "\\\"");
         format!(
-            "{{\n  \"enabled\": {},\n  \"input_method\": \"{}\",\n  \"modern_tone\": {},\n  \"switch_key\": \"{}\",\n  \"switch_key_enabled\": {},\n  \"pause_shortcut\": {},\n  \"pause_shortcut_apps\": \"{}\",\n  \"auto_restore\": {},\n  \"free_marking\": {},\n  \"smart_english\": {},\n  \"modify_tone_in_word\": {},\n  \"simple_telex\": {},\n  \"dynamic_caret\": {},\n  \"start_with_windows\": {},\n  \"auto_caps_line\": {},\n  \"auto_caps_sentence\": {},\n  \"auto_period_enter\": {},\n  \"browser_compatibility\": {},\n  \"browser_apps\": \"{}\",\n  \"remember_app_state\": {},\n  \"limit_ram\": {},\n  \"max_ram_mb\": {},\n  \"notify_on_startup\": {},\n  \"notify_on_toggle\": {},\n  \"update_prerelease\": {},\n  \"auto_check_updates\": {}\n}}\n",
+            "{{\n  \"enabled\": {},\n  \"input_method\": \"{}\",\n  \"charset\": \"{}\",\n  \"modern_tone\": {},\n  \"switch_key\": \"{}\",\n  \"switch_key_enabled\": {},\n  \"pause_shortcut\": {},\n  \"pause_shortcut_apps\": \"{}\",\n  \"auto_restore\": {},\n  \"free_marking\": {},\n  \"smart_english\": {},\n  \"modify_tone_in_word\": {},\n  \"simple_telex\": {},\n  \"dynamic_caret\": {},\n  \"start_with_windows\": {},\n  \"auto_caps_line\": {},\n  \"auto_caps_sentence\": {},\n  \"auto_period_enter\": {},\n  \"macro_enabled\": {},\n  \"browser_compatibility\": {},\n  \"browser_apps\": \"{}\",\n  \"remember_app_state\": {},\n  \"limit_ram\": {},\n  \"max_ram_mb\": {},\n  \"notify_on_startup\": {},\n  \"notify_on_toggle\": {},\n  \"update_prerelease\": {},\n  \"auto_check_updates\": {}\n}}\n",
             self.enabled,
             match self.input_method {
                 InputMethod::Telex => "Telex",
                 InputMethod::Vni => "VNI",
+            },
+            match self.charset {
+                Charset::Unicode => "Unicode",
+                Charset::Tcvn3 => "TCVN3",
+                Charset::VniWindows => "VNI",
             },
             self.modern_tone,
             match self.switch_key {
@@ -186,6 +233,7 @@ impl Config {
             self.auto_caps_line,
             self.auto_caps_sentence,
             self.auto_period_enter,
+            self.macro_enabled,
             self.browser_compatibility,
             escaped_browser_apps,
             self.remember_app_state,
@@ -210,6 +258,15 @@ impl Config {
                         self.input_method = InputMethod::Telex;
                     }
                 }
+                "charset" => {
+                    if val.eq_ignore_ascii_case("tcvn3") || val.eq_ignore_ascii_case("abc") {
+                        self.charset = Charset::Tcvn3;
+                    } else if val.eq_ignore_ascii_case("vni") || val.eq_ignore_ascii_case("vni-windows") {
+                        self.charset = Charset::VniWindows;
+                    } else {
+                        self.charset = Charset::Unicode;
+                    }
+                }
                 "modern_tone" => self.modern_tone = val == "true",
                 "switch_key" => {
                     if val.eq_ignore_ascii_case("altz") {
@@ -230,6 +287,7 @@ impl Config {
                 "auto_caps_line" => self.auto_caps_line = val == "true",
                 "auto_caps_sentence" => self.auto_caps_sentence = val == "true",
                 "auto_period_enter" => self.auto_period_enter = val == "true",
+                "macro_enabled" => self.macro_enabled = val == "true",
                 "browser_compatibility" => self.browser_compatibility = val == "true",
                 "browser_apps" => self.browser_apps = val,
                 "remember_app_state" => self.remember_app_state = val == "true",

@@ -4,10 +4,25 @@ pub enum InputMethod {
     Vni,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Charset {
+    Unicode,
+    Tcvn3,
+    VniWindows,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MacroEntry {
+    pub key: String,
+    pub value: String,
+    pub enabled: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypingConfig {
     pub enabled: bool,
     pub input_method: InputMethod,
+    pub charset: Charset,
     pub modern_tone: bool,
     pub free_marking: bool,
     pub smart_english: bool,
@@ -17,6 +32,8 @@ pub struct TypingConfig {
     pub auto_caps_line: bool,
     pub auto_caps_sentence: bool,
     pub auto_period_enter: bool,
+    pub macro_enabled: bool,
+    pub macros: Vec<MacroEntry>,
 }
 
 impl Default for TypingConfig {
@@ -24,6 +41,7 @@ impl Default for TypingConfig {
         Self {
             enabled: true,
             input_method: InputMethod::Telex,
+            charset: Charset::Unicode,
             modern_tone: true,
             free_marking: true,
             smart_english: true,
@@ -33,6 +51,8 @@ impl Default for TypingConfig {
             auto_caps_line: false,
             auto_caps_sentence: false,
             auto_period_enter: false,
+            macro_enabled: false,
+            macros: Vec::new(),
         }
     }
 }
@@ -40,11 +60,16 @@ impl Default for TypingConfig {
 impl TypingConfig {
     pub fn to_json_string(&self) -> String {
         format!(
-            "{{\n  \"enabled\": {},\n  \"input_method\": \"{}\",\n  \"modern_tone\": {},\n  \"free_marking\": {},\n  \"smart_english\": {},\n  \"modify_tone_in_word\": {},\n  \"simple_telex\": {},\n  \"auto_restore\": {},\n  \"auto_caps_line\": {},\n  \"auto_caps_sentence\": {},\n  \"auto_period_enter\": {}\n}}\n",
+            "{{\n  \"enabled\": {},\n  \"input_method\": \"{}\",\n  \"charset\": \"{}\",\n  \"modern_tone\": {},\n  \"free_marking\": {},\n  \"smart_english\": {},\n  \"modify_tone_in_word\": {},\n  \"simple_telex\": {},\n  \"auto_restore\": {},\n  \"auto_caps_line\": {},\n  \"auto_caps_sentence\": {},\n  \"auto_period_enter\": {},\n  \"macro_enabled\": {}\n}}\n",
             self.enabled,
             match self.input_method {
                 InputMethod::Telex => "Telex",
                 InputMethod::Vni => "VNI",
+            },
+            match self.charset {
+                Charset::Unicode => "Unicode",
+                Charset::Tcvn3 => "TCVN3",
+                Charset::VniWindows => "VNI",
             },
             self.modern_tone,
             self.free_marking,
@@ -55,6 +80,7 @@ impl TypingConfig {
             self.auto_caps_line,
             self.auto_caps_sentence,
             self.auto_period_enter,
+            self.macro_enabled,
         )
     }
 
@@ -69,6 +95,15 @@ impl TypingConfig {
                         self.input_method = InputMethod::Telex;
                     }
                 }
+                "charset" => {
+                    if val.eq_ignore_ascii_case("tcvn3") || val.eq_ignore_ascii_case("abc") {
+                        self.charset = Charset::Tcvn3;
+                    } else if val.eq_ignore_ascii_case("vni") || val.eq_ignore_ascii_case("vni-windows") {
+                        self.charset = Charset::VniWindows;
+                    } else {
+                        self.charset = Charset::Unicode;
+                    }
+                }
                 "modern_tone" => self.modern_tone = val == "true",
                 "free_marking" => self.free_marking = val == "true",
                 "smart_english" => self.smart_english = val == "true",
@@ -78,6 +113,7 @@ impl TypingConfig {
                 "auto_caps_line" => self.auto_caps_line = val == "true",
                 "auto_caps_sentence" => self.auto_caps_sentence = val == "true",
                 "auto_period_enter" => self.auto_period_enter = val == "true",
+                "macro_enabled" => self.macro_enabled = val == "true",
                 _ => {}
             }
         }

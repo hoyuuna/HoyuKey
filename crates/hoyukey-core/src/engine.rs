@@ -211,6 +211,7 @@ impl Engine {
                 }
             }
         };
+        self.uk.options.charset = config.charset;
         self.uk.options.free_marking = config.free_marking;
         self.uk.options.modern_style = config.modern_tone;
         self.uk.options.spell_check_enabled = config.smart_english;
@@ -224,9 +225,9 @@ impl Engine {
             self.current_word != self.raw_keys || has_vietnamese_diacritic(&self.current_word);
     }
 
-    pub fn handle_backspace(&mut self, _simple_telex: bool) {
+    pub fn handle_backspace(&mut self, _simple_telex: bool) -> KeyAction {
         if !self.current_word.is_empty() {
-            self.uk.process_backspace();
+            let out = self.uk.process_backspace();
             self.sync_fields_from_uk();
             if !self.history.is_empty() {
                 self.history.pop();
@@ -235,6 +236,12 @@ impl Engine {
                 self.has_transformed = false;
                 self.raw_keys.clear();
                 self.history.clear();
+            }
+            if out.modified {
+                return KeyAction::Transform {
+                    backspaces: out.backs,
+                    text: out.text,
+                };
             }
         } else if let Some(last) = self.line_words.last_mut() {
             if last.spaces_after > 1 {
@@ -260,6 +267,7 @@ impl Engine {
                 }
             }
         }
+        KeyAction::PassThrough
     }
 
     pub fn process_char(&mut self, mut ch: char, config: &TypingConfig) -> KeyAction {
@@ -287,7 +295,30 @@ impl Engine {
                 self.spaces_after_word = 0;
             }
 
-            let out = self.uk.process_char(ch);
+            let macro_match = if config.macro_enabled && !self.current_word.is_empty() {
+                config
+                    .macros
+                    .iter()
+                    .find(|m| {
+                        m.enabled
+                            && !m.key.is_empty()
+                            && (m.key == self.current_word || m.key == self.raw_keys)
+                    })
+                    .map(|m| (self.current_word.chars().count(), format!("{}{}", m.value, ch)))
+            } else {
+                None
+            };
+
+            let out = if macro_match.is_some() {
+                self.uk.reset();
+                crate::ime::ImeOutput {
+                    backs: 0,
+                    text: String::new(),
+                    modified: false,
+                }
+            } else {
+                self.uk.process_char(ch)
+            };
 
             if !self.current_word.is_empty() {
                 self.line_words.push(TypedWord {
@@ -323,6 +354,9 @@ impl Engine {
             self.caret_offset = None;
             self.last_char_typed = Some(ch);
 
+            if let Some((backspaces, text)) = macro_match {
+                return KeyAction::Transform { backspaces, text };
+            }
             if out.modified {
                 return KeyAction::Transform {
                     backspaces: out.backs,

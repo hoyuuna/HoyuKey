@@ -551,16 +551,27 @@ unsafe fn low_level_keyboard_proc_inner(
     // 6. Xá»­ lÃ½ Backspace & cÃ¡c phÃ­m Ä‘iá»u hÆ°á»›ng ngáº¯t tá»«
     match kbd.vkCode as u16 {
         VK_BACK => {
-            BLOCKED_VK[vk_idx].store(false, Ordering::SeqCst);
-            {
+            let (action, has_space_before, browser_compatibility, browser_apps) = {
                 let mut state = GLOBAL_STATE.lock().unwrap_or_else(|e| e.into_inner());
                 let simple_telex = state.config.simple_telex;
-                state.engine.handle_backspace(simple_telex);
+                let action = state.engine.handle_backspace(simple_telex);
                 if state.engine.current_word.is_empty() {
                     state.engine.caret_needs_check = true;
                 }
-            }
+                (
+                    action,
+                    state.engine.has_space_before,
+                    state.config.browser_compatibility,
+                    state.config.browser_apps.clone(),
+                )
+            };
             crate::automation::request_caret_refresh();
+            if let KeyAction::Transform { backspaces, text } = action {
+                BLOCKED_VK[vk_idx].store(true, Ordering::SeqCst);
+                send_transform_batch(backspaces, &text, has_space_before, browser_compatibility, &browser_apps);
+                return 1;
+            }
+            BLOCKED_VK[vk_idx].store(false, Ordering::SeqCst);
             return CallNextHookEx(null_mut(), code, wparam, lparam);
         }
         VK_RETURN => {
