@@ -1,7 +1,9 @@
 pub mod config;
 pub mod delta;
 pub mod engine;
+pub mod ime;
 pub mod phonotactics;
+pub mod syllable_table;
 pub mod telex;
 pub mod vietnamese;
 pub mod vni;

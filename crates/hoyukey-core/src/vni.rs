@@ -8,8 +8,16 @@ pub fn transform_vni(
     ch: char,
     modern_tone: bool,
     free_marking: bool,
-    _smart_english: bool,
+    smart_english: bool,
     _modify_tone_in_word: bool,
 ) -> Option<String> {
-    transform_word_for_method(word, ch, InputMethod::Vni, modern_tone, free_marking, false)
+    transform_word_for_method(
+        word,
+        ch,
+        InputMethod::Vni,
+        modern_tone,
+        free_marking,
+        smart_english,
+        false,
+    )
 }

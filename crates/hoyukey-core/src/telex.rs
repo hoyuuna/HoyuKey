@@ -9,7 +9,7 @@ pub fn transform_telex(
     ch: char,
     modern_tone: bool,
     free_marking: bool,
-    _smart_english: bool,
+    smart_english: bool,
     simple_telex: bool,
     _modify_tone_in_word: bool,
     _raw_keys: Option<&str>,
@@ -20,6 +20,7 @@ pub fn transform_telex(
         InputMethod::Telex,
         modern_tone,
         free_marking,
+        smart_english,
         simple_telex,
     )
 }
