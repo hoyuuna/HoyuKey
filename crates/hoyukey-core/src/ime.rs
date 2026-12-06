@@ -487,8 +487,9 @@ impl ImeEngine {
             || matches!(cur_form, VnWordForm::Empty | VnWordForm::NonVn | VnWordForm::C)
             || matches!(
                 self.buffer[cur - 1].form,
-                VnWordForm::C | VnWordForm::Cvc | VnWordForm::Vc
+                VnWordForm::Empty | VnWordForm::NonVn | VnWordForm::C | VnWordForm::Cvc | VnWordForm::Vc
             )
+            || self.buffer[cur].v_offset < 0
         {
             self.current -= 1;
             self.synch_key_stroke_buffer();
@@ -500,11 +501,38 @@ impl ImeEngine {
         }
 
         let v_end = self.current - self.buffer[cur].v_offset;
+        if v_end < 0 {
+            self.current -= 1;
+            self.synch_key_stroke_buffer();
+            return ImeOutput {
+                backs: self.backs,
+                text: String::new(),
+                modified: self.backs > 1,
+            };
+        }
         let vs = self.buffer[v_end as usize].vseq;
-        let v_start = v_end - (VSEQ_LIST[vs as usize].len as isize - 1);
         let new_vs = self.buffer[cur - 1].vseq;
+        if vs == VowelSeq::vs_nil || new_vs == VowelSeq::vs_nil {
+            self.current -= 1;
+            self.synch_key_stroke_buffer();
+            return ImeOutput {
+                backs: self.backs,
+                text: String::new(),
+                modified: self.backs > 1,
+            };
+        }
+        let v_start = v_end - (VSEQ_LIST[vs as usize].len as isize - 1);
         let cur_tone_pos = v_start + self.get_tone_position(vs, v_end == self.current) as isize;
         let new_tone_pos = v_start + self.get_tone_position(new_vs, true) as isize;
+        if v_start < 0 || cur_tone_pos < 0 || new_tone_pos < 0 {
+            self.current -= 1;
+            self.synch_key_stroke_buffer();
+            return ImeOutput {
+                backs: self.backs,
+                text: String::new(),
+                modified: self.backs > 1,
+            };
+        }
         let tone = self.buffer[cur_tone_pos as usize].tone;
 
         if tone == 0
@@ -563,6 +591,9 @@ impl ImeEngine {
     }
 
     fn get_tone_position(&self, vs: VowelSeq, terminated: bool) -> usize {
+        if vs == VowelSeq::vs_nil {
+            return 0;
+        }
         let info = &VSEQ_LIST[vs as usize];
         if info.len == 1 {
             return 0;
@@ -1505,18 +1536,22 @@ impl ImeEngine {
             }
             VnWordForm::C | VnWordForm::Vc | VnWordForm::Cvc => {
                 let cs = prev.cseq;
-                let mut new_cs = match CSEQ_LIST[cs as usize].len {
-                    3 => ConSeq::cs_nil,
-                    2 => lookup_cseq(
-                        CSEQ_LIST[cs as usize].c[0],
-                        CSEQ_LIST[cs as usize].c[1],
-                        lower_sym,
-                    ),
-                    _ => lookup_cseq(
-                        CSEQ_LIST[cs as usize].c[0],
-                        lower_sym,
-                        VnLexiName::vnl_nonVnChar,
-                    ),
+                let mut new_cs = if cs == ConSeq::cs_nil {
+                    ConSeq::cs_nil
+                } else {
+                    match CSEQ_LIST[cs as usize].len {
+                        3 => ConSeq::cs_nil,
+                        2 => lookup_cseq(
+                            CSEQ_LIST[cs as usize].c[0],
+                            CSEQ_LIST[cs as usize].c[1],
+                            lower_sym,
+                        ),
+                        _ => lookup_cseq(
+                            CSEQ_LIST[cs as usize].c[0],
+                            lower_sym,
+                            VnLexiName::vnl_nonVnChar,
+                        ),
+                    }
                 };
 
                 if new_cs != ConSeq::cs_nil
@@ -1657,15 +1692,21 @@ impl ImeEngine {
         match self.buffer[cur].form {
             VnWordForm::NonVn => true,
             VnWordForm::Empty | VnWordForm::C => false,
-            VnWordForm::V | VnWordForm::Cv => !VSEQ_LIST[self.buffer[cur].vseq as usize].complete,
+            VnWordForm::V | VnWordForm::Cv => {
+                let vs = self.buffer[cur].vseq;
+                vs == VowelSeq::vs_nil || !VSEQ_LIST[vs as usize].complete
+            }
             VnWordForm::Vc | VnWordForm::Cvc => {
                 let v_idx = self.current - self.buffer[cur].v_offset;
+                if v_idx < 0 {
+                    return true;
+                }
                 let vs = self.buffer[v_idx as usize].vseq;
-                if !VSEQ_LIST[vs as usize].complete {
+                if vs == VowelSeq::vs_nil || !VSEQ_LIST[vs as usize].complete {
                     return true;
                 }
                 let cs = self.buffer[cur].cseq;
-                let c1 = if self.buffer[cur].c1_offset != -1 {
+                let c1 = if self.buffer[cur].c1_offset != -1 && self.current >= self.buffer[cur].c1_offset {
                     self.buffer[(self.current - self.buffer[cur].c1_offset) as usize].cseq
                 } else {
                     ConSeq::cs_nil
@@ -1676,6 +1717,9 @@ impl ImeEngine {
                 let tone_pos =
                     (v_idx - VSEQ_LIST[vs as usize].len as isize + 1)
                         + self.get_tone_position(vs, false) as isize;
+                if tone_pos < 0 {
+                    return true;
+                }
                 let tone = self.buffer[tone_pos as usize].tone;
                 if matches!(cs, ConSeq::cs_c | ConSeq::cs_ch | ConSeq::cs_p | ConSeq::cs_t)
                     && matches!(tone, 2 | 3 | 4)

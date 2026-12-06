@@ -11,6 +11,7 @@ pub mod autostart;
 pub mod automation;
 
 use std::ptr::null_mut;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -45,6 +46,41 @@ pub static GLOBAL_STATE: LazyLock<Mutex<AppState>> = LazyLock::new(|| {
 });
 
 pub static TRAY_MANAGER: LazyLock<Mutex<Option<TrayManager>>> = LazyLock::new(|| Mutex::new(None));
+pub static NERD_MODE_ENABLED: AtomicBool = AtomicBool::new(false);
+
+fn install_crash_logger() {
+    std::panic::set_hook(Box::new(|info| {
+        if !NERD_MODE_ENABLED.load(Ordering::Relaxed) {
+            return;
+        }
+        let msg = if let Some(s) = info.payload().downcast_ref::<&str>() {
+            (*s).to_string()
+        } else if let Some(s) = info.payload().downcast_ref::<String>() {
+            s.clone()
+        } else {
+            "Unknown panic payload".to_string()
+        };
+        let loc = info
+            .location()
+            .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()))
+            .unwrap_or_else(|| "unknown".to_string());
+        let bt = std::backtrace::Backtrace::force_capture();
+        let report = format!(
+            "HoyuKey v{} Crash Report\nLocation: {}\nMessage: {}\n\nBacktrace:\n{}",
+            crate::updater::CURRENT_VERSION,
+            loc,
+            msg,
+            bt
+        );
+        if let Some(path) = Config::crash_log_path() {
+            if std::fs::write(&path, &report).is_err() {
+                if let Some(app_cfg) = Config::appdata_config_path() {
+                    let _ = std::fs::write(app_cfg.with_file_name("crash.log"), &report);
+                }
+            }
+        }
+    }));
+}
 
 pub fn show_notification(title: &str, message: &str) {
     if let Some(tray) = TRAY_MANAGER.lock().unwrap().as_ref() {
@@ -53,6 +89,8 @@ pub fn show_notification(title: &str, message: &str) {
 }
 
 fn main() {
+    install_crash_logger();
+
     // 0. Bật DPI-Awareness toàn diện (Per-Monitor V2) để giao diện hiển thị siêu sắc nét
     unsafe {
         let user32 = GetModuleHandleW(to_wide("user32.dll").as_ptr());
@@ -149,9 +187,28 @@ fn main() {
     }
 
     // Áp dụng giới hạn RAM hoặc giải phóng bộ nhớ khởi động khi chạy nền
-    {
+    let nerd_mode = {
         let config = GLOBAL_STATE.lock().unwrap().config.clone();
         apply_ram_limiter(&config);
+        config.nerd_mode
+    };
+    NERD_MODE_ENABLED.store(nerd_mode, Ordering::Relaxed);
+
+    if nerd_mode {
+        for opt_cfg in [Config::config_path(), Config::appdata_config_path()] {
+            if let Some(cfg_path) = opt_cfg {
+                let log_path = cfg_path.with_file_name("crash.log");
+                if log_path.exists() {
+                    if let Ok(content) = std::fs::read_to_string(&log_path) {
+                        let _ = std::fs::remove_file(&log_path);
+                        if !content.trim().is_empty() {
+                            ui::show_crash_log_popup(content);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
     }
 
     let should_notify_startup = {

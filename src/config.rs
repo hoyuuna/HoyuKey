@@ -40,6 +40,8 @@ pub struct Config {
     pub update_prerelease: bool,
     /// Tự động kiểm tra cập nhật mỗi lần bật app (mặc định true)
     pub auto_check_updates: bool,
+    /// Chế độ nerd: ghi log crash và hiện popup ở lần mở tiếp theo
+    pub nerd_mode: bool,
 }
 
 impl std::ops::Deref for Config {
@@ -74,6 +76,7 @@ impl Default for Config {
             notify_on_toggle: false,
             update_prerelease: false,
             auto_check_updates: true,
+            nerd_mode: false,
         }
     }
 }
@@ -150,6 +153,12 @@ impl Config {
         cfg_path.with_file_name("macros.txt")
     }
 
+    pub fn crash_log_path() -> Option<std::path::PathBuf> {
+        Self::config_path()
+            .or_else(Self::appdata_config_path)
+            .map(|p| p.with_file_name("crash.log"))
+    }
+
     fn load_macros(&mut self) {
         for opt_path in [Self::config_path(), Self::appdata_config_path()] {
             if let Some(cfg_path) = opt_path {
@@ -204,7 +213,7 @@ impl Config {
         let escaped_browser_apps = self.browser_apps.replace('\\', "\\\\").replace('"', "\\\"");
         let escaped_pause_apps = self.pause_shortcut_apps.replace('\\', "\\\\").replace('"', "\\\"");
         format!(
-            "{{\n  \"enabled\": {},\n  \"input_method\": \"{}\",\n  \"charset\": \"{}\",\n  \"modern_tone\": {},\n  \"switch_key\": \"{}\",\n  \"switch_key_enabled\": {},\n  \"pause_shortcut\": {},\n  \"pause_shortcut_apps\": \"{}\",\n  \"auto_restore\": {},\n  \"free_marking\": {},\n  \"smart_english\": {},\n  \"modify_tone_in_word\": {},\n  \"simple_telex\": {},\n  \"dynamic_caret\": {},\n  \"start_with_windows\": {},\n  \"auto_caps_line\": {},\n  \"auto_caps_sentence\": {},\n  \"auto_period_enter\": {},\n  \"macro_enabled\": {},\n  \"browser_compatibility\": {},\n  \"browser_apps\": \"{}\",\n  \"remember_app_state\": {},\n  \"limit_ram\": {},\n  \"max_ram_mb\": {},\n  \"notify_on_startup\": {},\n  \"notify_on_toggle\": {},\n  \"update_prerelease\": {},\n  \"auto_check_updates\": {}\n}}\n",
+            "{{\n  \"enabled\": {},\n  \"input_method\": \"{}\",\n  \"charset\": \"{}\",\n  \"modern_tone\": {},\n  \"switch_key\": \"{}\",\n  \"switch_key_enabled\": {},\n  \"pause_shortcut\": {},\n  \"pause_shortcut_apps\": \"{}\",\n  \"auto_restore\": {},\n  \"free_marking\": {},\n  \"smart_english\": {},\n  \"modify_tone_in_word\": {},\n  \"simple_telex\": {},\n  \"dynamic_caret\": {},\n  \"start_with_windows\": {},\n  \"auto_caps_line\": {},\n  \"auto_caps_sentence\": {},\n  \"auto_period_enter\": {},\n  \"macro_enabled\": {},\n  \"browser_compatibility\": {},\n  \"browser_apps\": \"{}\",\n  \"remember_app_state\": {},\n  \"limit_ram\": {},\n  \"max_ram_mb\": {},\n  \"notify_on_startup\": {},\n  \"notify_on_toggle\": {},\n  \"update_prerelease\": {},\n  \"auto_check_updates\": {},\n  \"nerd_mode\": {}\n}}\n",
             self.enabled,
             match self.input_method {
                 InputMethod::Telex => "Telex",
@@ -243,6 +252,7 @@ impl Config {
             self.notify_on_toggle,
             self.update_prerelease,
             self.auto_check_updates,
+            self.nerd_mode,
         )
     }
 
@@ -301,6 +311,7 @@ impl Config {
                 "notify_on_toggle" => self.notify_on_toggle = val == "true",
                 "update_prerelease" => self.update_prerelease = val == "true",
                 "auto_check_updates" => self.auto_check_updates = val == "true",
+                "nerd_mode" => self.nerd_mode = val == "true",
                 // Tương thích ngược: Bỏ qua các trường lạ/chưa hỗ trợ mà không làm hỏng cấu hình
                 _ => {}
             }

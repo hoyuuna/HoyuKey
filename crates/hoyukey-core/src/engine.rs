@@ -506,4 +506,20 @@ mod tests {
         e.reset();
         assert_eq!(type_word(&mut e, "d9uo7ng2", &config), "đường");
     }
+
+    #[test]
+    fn test_no_panic_on_space_vowel_backspace_and_z_consonant() {
+        let config = TypingConfig::default();
+        let mut e = Engine::new();
+        // Trước đây: " a" + Backspace panic vì cur-1 là Empty (vs_nil)
+        e.process_char(' ', &config);
+        e.process_char('a', &config);
+        e.handle_backspace(false);
+        assert_eq!(e.current_word, "");
+
+        // Trước đây: "zz" / "zn" panic vì 'z' có cseq = cs_nil
+        e.reset();
+        type_word(&mut e, "zz", &config);
+        type_word(&mut e, "zn", &config);
+    }
 }

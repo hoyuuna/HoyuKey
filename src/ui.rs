@@ -81,6 +81,17 @@ static MACRO_ITEM_APPEAR: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 static MACRO_LIST_HEIGHT_ANIM: AtomicU32 = AtomicU32::new(48);
 static CARET_BLINK_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 static REMEMBER_APP_PROGRESS: AtomicU32 = AtomicU32::new(0);
+static NERD_MODE_PROGRESS: AtomicU32 = AtomicU32::new(0);
+static CRASH_LOG_TEXT: Mutex<String> = Mutex::new(String::new());
+static CRASH_COPIED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn show_crash_log_popup(log: String) {
+    *CRASH_LOG_TEXT.lock().unwrap() = log;
+    CRASH_COPIED.store(false, Ordering::SeqCst);
+    crate::updater::MODAL_STATE.store(6, Ordering::SeqCst);
+    MODAL_ANIM_PROGRESS.store(0, Ordering::SeqCst);
+    show_settings_window();
+}
 static RAM_LIMIT_PROGRESS: AtomicU32 = AtomicU32::new(0);
 static RAM_LIMIT_ANIM: AtomicU32 = AtomicU32::new(0);
 
@@ -846,6 +857,7 @@ pub fn show_settings_window() {
         BROWSER_INPUT_ANIM.store(if state.config.browser_compatibility { 1000 } else { 0 }, Ordering::SeqCst);
         BROWSER_INPUT_FOCUSED.store(false, Ordering::SeqCst);
         REMEMBER_APP_PROGRESS.store(if state.config.remember_app_state { 1000 } else { 0 }, Ordering::SeqCst);
+        NERD_MODE_PROGRESS.store(if state.config.nerd_mode { 1000 } else { 0 }, Ordering::SeqCst);
         RAM_LIMIT_PROGRESS.store(if state.config.limit_ram { 1000 } else { 0 }, Ordering::SeqCst);
         RAM_LIMIT_ANIM.store(if state.config.limit_ram { 1000 } else { 0 }, Ordering::SeqCst);
         HOVER_ITEM.store(-1, Ordering::SeqCst);
@@ -1046,6 +1058,7 @@ unsafe extern "system" fn settings_wnd_proc(
                 advance_anim(if config.browser_compatibility { 1000 } else { 0 }, &BROWSER_COMPAT_PROGRESS);
                 advance_anim(if config.browser_compatibility { 1000 } else { 0 }, &BROWSER_INPUT_ANIM);
                 advance_anim(if config.remember_app_state { 1000 } else { 0 }, &REMEMBER_APP_PROGRESS);
+                advance_anim(if config.nerd_mode { 1000 } else { 0 }, &NERD_MODE_PROGRESS);
                 advance_anim(if config.limit_ram { 1000 } else { 0 }, &RAM_LIMIT_PROGRESS);
                 advance_anim(if config.limit_ram { 1000 } else { 0 }, &RAM_LIMIT_ANIM);
                 advance_anim(1000, &SEARCH_ANIM_PROGRESS);
@@ -1687,7 +1700,7 @@ fn get_max_scroll_for_page(page: u8) -> i32 {
             let ease2 = 1.0 - (1.0 - anim_p2).powi(3);
             let h2 = (68.0 + 64.0 * ease2).round() as i32;
 
-            let total_bottom = 86 + h1 + 14 + h2 + 14 + 68 + 24;
+            let total_bottom = 86 + h1 + 14 + h2 + 14 + 68 + 14 + 68 + 24;
             (total_bottom - 570).max(0)
         }
         6 => {
@@ -1720,12 +1733,12 @@ fn get_hovered_item(x: i32, y: i32, client_w: i32, page: u8) -> i32 {
         let modal_y = (660 - modal_h) / 2;
         let btn_y = modal_y + 165;
 
-        if modal_state == 2 {
-            // Nút Để sau: ID 51
+        if modal_state == 2 || modal_state == 6 {
+            // Nút trái (Để sau / Đóng): ID 51
             if x >= modal_x + 24 && x <= modal_x + 24 + 166 && y >= btn_y && y <= btn_y + 42 {
                 return 51;
             }
-            // Nút Cập nhật ngay: ID 50
+            // Nút phải (Cập nhật ngay / Copy): ID 50
             if x >= modal_x + 210 && x <= modal_x + 210 + 166 && y >= btn_y && y <= btn_y + 42 {
                 return 50;
             }
@@ -2005,6 +2018,11 @@ fn get_hovered_item(x: i32, y: i32, client_w: i32, page: u8) -> i32 {
             if x >= right_ctrl - 52 && x <= right_ctrl && y_content >= card3_y + 10 && y_content <= card3_y + 54 {
                 return 75;
             }
+            // Card 4 switch: Chế độ nerd
+            let card4_y = card3_y + 68 + 14;
+            if x >= right_ctrl - 52 && x <= right_ctrl && y_content >= card4_y + 10 && y_content <= card4_y + 54 {
+                return 76;
+            }
         } else if page == 6 {
             // Card 1: Bật gõ tắt (y = 86..158)
             if x >= right_ctrl - 52 && x <= right_ctrl && y_content >= 96 && y_content <= 140 {
@@ -2061,6 +2079,23 @@ fn handle_mouse_click(hwnd: HWND, x: i32, y: i32, client_w: i32) {
             // Click Nút Cập nhật ngay:
             if x >= modal_x + 210 && x <= modal_x + 210 + 166 && y >= btn_y && y <= btn_y + 42 {
                 crate::updater::start_downloading_update(hwnd);
+                return;
+            }
+        } else if modal_state == 6 {
+            // Click Nút Đóng:
+            if x >= modal_x + 24 && x <= modal_x + 24 + 166 && y >= btn_y && y <= btn_y + 42 {
+                CRASH_COPIED.store(false, Ordering::SeqCst);
+                crate::updater::close_modal(hwnd);
+                return;
+            }
+            // Click Nút Copy:
+            if x >= modal_x + 210 && x <= modal_x + 210 + 166 && y >= btn_y && y <= btn_y + 42 {
+                let log = CRASH_LOG_TEXT.lock().unwrap().clone();
+                unsafe {
+                    crate::hook::set_clipboard_text(&log);
+                }
+                CRASH_COPIED.store(true, Ordering::SeqCst);
+                unsafe { InvalidateRect(hwnd, null_mut(), 0); }
                 return;
             }
         } else if modal_state == 4 || modal_state == 5 {
@@ -2421,6 +2456,11 @@ fn handle_mouse_click(hwnd: HWND, x: i32, y: i32, client_w: i32) {
             } else if x >= right_ctrl - 52 && x <= right_ctrl && y_content >= card3_y + 10 && y_content <= card3_y + 54 {
                 // Card 3 switch: Ghi nhớ trạng thái theo ứng dụng
                 state.config.remember_app_state = !state.config.remember_app_state;
+                changed = true;
+            } else if x >= right_ctrl - 52 && x <= right_ctrl && y_content >= card3_y + 68 + 14 + 10 && y_content <= card3_y + 68 + 14 + 54 {
+                // Card 4 switch: Chế độ nerd
+                state.config.nerd_mode = !state.config.nerd_mode;
+                crate::NERD_MODE_ENABLED.store(state.config.nerd_mode, Ordering::Relaxed);
                 changed = true;
             }
 
@@ -2905,6 +2945,25 @@ unsafe fn paint_shadcn_ui(dc: windows_sys::Win32::Graphics::Gdi::HDC, w: i32, h:
                 let ok_bg = if hover_id == 50 { ARGB_WHITE_HOVER } else { ARGB_WHITE };
                 gdiplus_draw_rounded_card(graphics, ok_btn_x, modal_btn_y, btn_w, btn_h, 8, fade_color(ok_bg), fade_color(ARGB_WHITE), 1.0);
                 draw_gdip_text_centered(graphics, font_btn, "Đã hiểu", ok_btn_x, modal_btn_y, btn_w, btn_h, fade_color(ARGB_TEXT_DARK));
+            }
+            6 => {
+                // Crash Log Popup (Chế độ nerd)
+                draw_gdip_text_centered(graphics, font_modal_title, "HoyuKey vừa gặp sự cố", modal_x, modal_y + 24, modal_w, 32, fade_color(ARGB_TEXT_PRIMARY));
+                let log = CRASH_LOG_TEXT.lock().unwrap().clone();
+                let preview: String = log.lines().take(4).collect::<Vec<_>>().join("\n");
+                draw_gdip_text_multiline(graphics, font_desc, &preview, modal_x + 24, modal_y + 64, modal_w - 48, 88, fade_color(ARGB_TEXT_MUTED));
+
+                let btn_w = 166;
+                let close_x = modal_x + 24;
+                let close_bg = if hover_id == 51 { ARGB_CARD_HOVER } else { ARGB_CARD_BG };
+                gdiplus_draw_rounded_card(graphics, close_x, modal_btn_y, btn_w, btn_h, 8, fade_color(close_bg), fade_color(ARGB_CARD_BORDER), 1.0);
+                draw_gdip_text_centered(graphics, font_btn, "Đóng", close_x, modal_btn_y, btn_w, btn_h, fade_color(ARGB_TEXT_MUTED));
+
+                let copy_x = modal_x + 210;
+                let copy_bg = if hover_id == 50 { ARGB_WHITE_HOVER } else { ARGB_WHITE };
+                let copy_label = if CRASH_COPIED.load(Ordering::SeqCst) { "Đã copy" } else { "Copy log" };
+                gdiplus_draw_rounded_card(graphics, copy_x, modal_btn_y, btn_w, btn_h, 8, fade_color(copy_bg), fade_color(ARGB_WHITE), 1.0);
+                draw_gdip_text_centered(graphics, font_btn, copy_label, copy_x, modal_btn_y, btn_w, btn_h, fade_color(ARGB_TEXT_DARK));
             }
             _ => {}
         }
@@ -3648,6 +3707,15 @@ unsafe fn render_page_elements(
             draw_gdip_text(graphics, font_desc, "Tự động khôi phục chế độ E / V riêng cho từng cửa sổ ứng dụng", left_text, card3_y + 36, ARGB_TEXT_MUTED, false);
             let remember_p = REMEMBER_APP_PROGRESS.load(Ordering::SeqCst) as f32 / 1000.0;
             draw_animated_switch(graphics, right_ctrl - 50, card3_y + 18, remember_p);
+
+            // 4. Chế độ nerd (Crash log + popup ở lần mở tiếp theo)
+            let card4_y = card3_y + card3_h + 14;
+            let card4_h = 68;
+            gdiplus_draw_rounded_card(graphics, card_x, card4_y, card_w, card4_h, 10, ARGB_CARD_BG, ARGB_CARD_BORDER, 1.0);
+            draw_gdip_text(graphics, font_bold, "Chế độ nerd", left_text, card4_y + 12, ARGB_TEXT_PRIMARY, false);
+            draw_gdip_text(graphics, font_desc, "Ghi lại log mỗi lần crash và hiện popup ở lần mở tiếp theo", left_text, card4_y + 36, ARGB_TEXT_MUTED, false);
+            let nerd_p = NERD_MODE_PROGRESS.load(Ordering::SeqCst) as f32 / 1000.0;
+            draw_animated_switch(graphics, right_ctrl - 50, card4_y + 18, nerd_p);
         } else if page == 6 {
             // TRANG RIÊNG: GÕ TẮT
             // Card 1: Bật gõ tắt (y = 86..158, h = 72)
