@@ -522,4 +522,65 @@ mod tests {
         type_word(&mut e, "zz", &config);
         type_word(&mut e, "zn", &config);
     }
+
+    #[test]
+    fn test_no_panic_on_map_char_brackets_and_ascii_sweep() {
+        let config = TypingConfig::default();
+        let mut e = Engine::new();
+
+        // Trước đây: gõ '[', ']', '{', '}' ở buffer rỗng gây panic tại ime.rs:1140 (index = -1)
+        assert_eq!(type_word(&mut e, "[", &config), "ơ");
+        e.reset();
+        assert_eq!(type_word(&mut e, "]", &config), "ư");
+        e.reset();
+        assert_eq!(type_word(&mut e, "{", &config), "Ơ");
+        e.reset();
+        assert_eq!(type_word(&mut e, "}", &config), "Ư");
+
+        // Double-tap undo và sau nguyên âm
+        e.reset();
+        e.process_char('[', &config);
+        assert_eq!(
+            e.process_char('[', &config),
+            KeyAction::Transform {
+                backspaces: 1,
+                text: "[".to_string()
+            }
+        );
+        e.reset();
+        e.process_char(']', &config);
+        assert_eq!(
+            e.process_char(']', &config),
+            KeyAction::Transform {
+                backspaces: 1,
+                text: "]".to_string()
+            }
+        );
+        e.reset();
+        e.process_char('a', &config);
+        assert_eq!(e.process_char('[', &config), KeyAction::PassThrough);
+
+        // Quét toàn bộ ASCII in được ở cả 3 chế độ + cặp 2 ký tự + Backspace
+        for (method, simple_telex) in [
+            (InputMethod::Telex, false),
+            (InputMethod::Telex, true),
+            (InputMethod::Vni, false),
+        ] {
+            let mut cfg = TypingConfig::default();
+            cfg.input_method = method;
+            cfg.simple_telex = simple_telex;
+            for c1 in ' '..='~' {
+                e.reset();
+                e.process_char(c1, &cfg);
+                e.handle_backspace(false);
+
+                for c2 in [' ', 'a', 'd', 'e', 'o', 'u', 'w', '[', ']', '1', '6', '7', '8', '9'] {
+                    e.reset();
+                    e.process_char(c1, &cfg);
+                    e.process_char(c2, &cfg);
+                    e.handle_backspace(false);
+                }
+            }
+        }
+    }
 }

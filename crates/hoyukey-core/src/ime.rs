@@ -228,6 +228,10 @@ fn key_to_event(c: char, im: ImeInputMethod) -> ImeKeyEvent {
     if let ImeKeyEvName::Tone(t) = ev.ev_type {
         ev.tone = t;
     }
+    if let ImeKeyEvName::MapChar(sym) = ev.ev_type {
+        ev.vn_sym = sym;
+        ev.ch_type = ImeCharType::Vn;
+    }
     ev
 }
 
@@ -632,9 +636,18 @@ impl ImeEngine {
 
         let cur = self.current as usize;
         let v_end = self.current - self.buffer[cur].v_offset;
+        if v_end < 0 {
+            return self.process_append(ev);
+        }
         let vs = self.buffer[v_end as usize].vseq;
+        if vs == VowelSeq::vs_nil {
+            return self.process_append(ev);
+        }
         let v_start = v_end - (VSEQ_LIST[vs as usize].len as isize - 1);
         let cur_tone_pos = v_start + self.get_tone_position(vs, v_end == self.current) as isize;
+        if v_start < 0 || cur_tone_pos < 0 {
+            return self.process_append(ev);
+        }
         let tone = self.buffer[cur_tone_pos as usize].tone;
 
         let mut double_change_uo = false;
@@ -726,6 +739,9 @@ impl ImeEngine {
             }
         }
 
+        if new_vs == VowelSeq::vs_nil {
+            return 1;
+        }
         let info = &VSEQ_LIST[new_vs as usize];
         for i in 0..info.len {
             self.buffer[v_start as usize + i].vseq = info.sub[i];
@@ -755,10 +771,19 @@ impl ImeEngine {
         }
 
         let v_end = self.current - self.buffer[cur].v_offset;
+        if v_end < 0 {
+            return self.process_append(ev);
+        }
         let vs = self.buffer[v_end as usize].vseq;
+        if vs == VowelSeq::vs_nil {
+            return self.process_append(ev);
+        }
         let v_start = v_end - (VSEQ_LIST[vs as usize].len as isize - 1);
         let v = VSEQ_LIST[vs as usize].v;
         let cur_tone_pos = v_start + self.get_tone_position(vs, v_end == self.current) as isize;
+        if v_start < 0 || cur_tone_pos < 0 {
+            return self.process_append(ev);
+        }
         let tone = self.buffer[cur_tone_pos as usize].tone;
 
         let mut hook_removed = false;
@@ -851,6 +876,9 @@ impl ImeEngine {
             }
         }
 
+        if new_vs == VowelSeq::vs_nil {
+            return 1;
+        }
         let p = &VSEQ_LIST[new_vs as usize];
         for i in 0..p.len {
             self.buffer[v_start as usize + i].vseq = p.sub[i];
@@ -880,7 +908,13 @@ impl ImeEngine {
 
         let cur = self.current as usize;
         let v_end = self.current - self.buffer[cur].v_offset;
+        if v_end < 0 {
+            return self.process_append(ev);
+        }
         let vs = self.buffer[v_end as usize].vseq;
+        if vs == VowelSeq::vs_nil {
+            return self.process_append(ev);
+        }
         let v = VSEQ_LIST[vs as usize].v;
 
         if VSEQ_LIST[vs as usize].len > 1
@@ -893,6 +927,9 @@ impl ImeEngine {
 
         let v_start = v_end - (VSEQ_LIST[vs as usize].len as isize - 1);
         let cur_tone_pos = v_start + self.get_tone_position(vs, v_end == self.current) as isize;
+        if v_start < 0 || cur_tone_pos < 0 {
+            return self.process_append(ev);
+        }
         let tone = self.buffer[cur_tone_pos as usize].tone;
 
         let mut new_vs = VSEQ_LIST[vs as usize].with_hook;
@@ -972,6 +1009,9 @@ impl ImeEngine {
             self.buffer[change_pos as usize].vn_sym = info.v[hp];
         }
 
+        if new_vs == VowelSeq::vs_nil {
+            return 1;
+        }
         let info = &VSEQ_LIST[new_vs as usize];
         for i in 0..info.len {
             self.buffer[v_start as usize + i].vseq = info.sub[i];
@@ -1008,6 +1048,9 @@ impl ImeEngine {
             } else {
                 self.current - 1
             };
+            if p < 0 {
+                return self.process_append(ev);
+            }
             if self.buffer[p as usize].tone == 0 && ev.tone == 0 {
                 return self.process_append(ev);
             }
@@ -1028,7 +1071,13 @@ impl ImeEngine {
         }
 
         let v_end = self.current - self.buffer[cur].v_offset;
+        if v_end < 0 {
+            return self.process_append(ev);
+        }
         let vs = self.buffer[v_end as usize].vseq;
+        if vs == VowelSeq::vs_nil {
+            return self.process_append(ev);
+        }
         let info = &VSEQ_LIST[vs as usize];
         if self.options.spell_check_enabled && !self.options.free_marking && !info.complete {
             return self.process_append(ev);
@@ -1045,6 +1094,9 @@ impl ImeEngine {
 
         let tone_offset = self.get_tone_position(vs, v_end == self.current) as isize;
         let tone_pos = v_end - (info.len as isize - 1) + tone_offset;
+        if tone_pos < 0 {
+            return self.process_append(ev);
+        }
         if self.buffer[tone_pos as usize].tone == 0 && ev.tone == 0 {
             return self.process_append(ev);
         }
@@ -1091,7 +1143,7 @@ impl ImeEngine {
         }
 
         let pos = self.current - self.buffer[cur].c1_offset;
-        if !self.options.free_marking && pos != self.current {
+        if pos < 0 || (!self.options.free_marking && pos != self.current) {
             return self.process_append(ev);
         }
 
@@ -1137,46 +1189,62 @@ impl ImeEngine {
         }
 
         self.current -= 1;
-        let entry = self.buffer[self.current as usize];
         let mut undo = false;
 
-        if !matches!(entry.form, VnWordForm::Empty | VnWordForm::NonVn) {
-            let mut prev_sym = entry.vn_sym;
-            if entry.caps {
-                prev_sym = prev_sym.change_case();
-            }
-            if prev_sym == ev.vn_sym {
-                if entry.form != VnWordForm::C {
-                    let v_end = self.current - entry.v_offset;
-                    let vs = self.buffer[v_end as usize].vseq;
-                    let v_start = v_end - VSEQ_LIST[vs as usize].len as isize + 1;
-                    let cur_tone_pos =
-                        v_start + self.get_tone_position(vs, v_end == self.current) as isize;
-                    let tone = self.buffer[cur_tone_pos as usize].tone;
-                    self.mark_change(self.current);
-                    self.current -= 1;
-
-                    if tone != 0
-                        && self.current >= 0
-                        && matches!(
-                            self.buffer[self.current as usize].form,
-                            VnWordForm::V | VnWordForm::Cv
-                        )
-                    {
-                        let new_vs = self.buffer[self.current as usize].vseq;
-                        let new_tone_pos = v_start + self.get_tone_position(new_vs, true) as isize;
-                        if new_tone_pos != cur_tone_pos {
-                            self.mark_change(new_tone_pos);
-                            self.buffer[new_tone_pos as usize].tone = tone;
-                            self.mark_change(cur_tone_pos);
-                            self.buffer[cur_tone_pos as usize].tone = 0;
-                        }
-                    }
-                } else {
-                    self.mark_change(self.current);
-                    self.current -= 1;
+        if self.current >= 0 {
+            let entry = self.buffer[self.current as usize];
+            if !matches!(entry.form, VnWordForm::Empty | VnWordForm::NonVn) {
+                let mut prev_sym = entry.vn_sym;
+                if entry.caps {
+                    prev_sym = prev_sym.change_case();
                 }
-                undo = true;
+                if prev_sym == ev.vn_sym {
+                    if entry.form != VnWordForm::C {
+                        if entry.v_offset >= 0 {
+                            let v_end = self.current - entry.v_offset;
+                            let vs = if v_end >= 0 {
+                                self.buffer[v_end as usize].vseq
+                            } else {
+                                VowelSeq::vs_nil
+                            };
+                            if vs != VowelSeq::vs_nil {
+                                let v_start = v_end - VSEQ_LIST[vs as usize].len as isize + 1;
+                                let cur_tone_pos = v_start
+                                    + self.get_tone_position(vs, v_end == self.current) as isize;
+                                if v_start >= 0 && cur_tone_pos >= 0 {
+                                    let tone = self.buffer[cur_tone_pos as usize].tone;
+                                    self.mark_change(self.current);
+                                    self.current -= 1;
+
+                                    if tone != 0
+                                        && self.current >= 0
+                                        && matches!(
+                                            self.buffer[self.current as usize].form,
+                                            VnWordForm::V | VnWordForm::Cv
+                                        )
+                                    {
+                                        let new_vs = self.buffer[self.current as usize].vseq;
+                                        if new_vs != VowelSeq::vs_nil {
+                                            let new_tone_pos = v_start
+                                                + self.get_tone_position(new_vs, true) as isize;
+                                            if new_tone_pos >= 0 && new_tone_pos != cur_tone_pos {
+                                                self.mark_change(new_tone_pos);
+                                                self.buffer[new_tone_pos as usize].tone = tone;
+                                                self.mark_change(cur_tone_pos);
+                                                self.buffer[cur_tone_pos as usize].tone = 0;
+                                            }
+                                        }
+                                    }
+                                    undo = true;
+                                }
+                            }
+                        }
+                    } else {
+                        self.mark_change(self.current);
+                        self.current -= 1;
+                        undo = true;
+                    }
+                }
             }
         }
 
@@ -1674,6 +1742,9 @@ impl ImeEngine {
 
         self.key_restoring = true;
         for i in key_start..=self.key_current {
+            if (self.current + 1) as usize >= MAX_IME_BUFFER {
+                break;
+            }
             let key_code = self.key_strokes[i as usize].ev.key_code;
             self.out_buf.push(key_code);
             let sym_ev = key_to_symbol_event(key_code);
