@@ -43,7 +43,7 @@ jobs:
           - arch: x64
             msvc_arch: x64
             target: x86_64-pc-windows-msvc
-            asset_name: HoyuKey.exe
+            asset_name: HoyuKey_x64.exe
             can_run_tests: true
           - arch: x86
             msvc_arch: x86
@@ -133,7 +133,7 @@ jobs:
 
             | File | Nền tảng | Mô tả |
             | :--- | :--- | :--- |
-            | `HoyuKey.exe` | Windows x64 (64-bit) | Chạy trực tiếp |
+            | `HoyuKey_x64.exe` | Windows x64 (64-bit) | Chạy trực tiếp |
             | `HoyuKey_x86.exe` | Windows x86 (32-bit) | Chạy trực tiếp |
             | `HoyuKey_arm64.exe` | Windows ARM64 | Chạy trực tiếp |
 
@@ -149,6 +149,6 @@ jobs:
           prerelease: true
           draft: false
           files: |
-            release-assets/HoyuKey.exe
+            release-assets/HoyuKey_x64.exe
             release-assets/HoyuKey_x86.exe
             release-assets/HoyuKey_arm64.exe
