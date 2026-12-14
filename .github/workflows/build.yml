@@ -127,6 +127,8 @@ jobs:
           name: "HoyuKey v${{ needs.version.outputs.version }}"
           body: |
             HoyuKey v${{ needs.version.outputs.version }}
+            **Có gì mới?**
+            ${{ github.event.head_commit.message }}
 
             Phiên bản được build tự động
             Commit: ${{ github.sha }}
@@ -137,7 +139,7 @@ jobs:
             | `HoyuKey_x86.exe` | Windows x86 (32-bit) | Chạy trực tiếp |
             | `HoyuKey_arm64.exe` | Windows ARM64 | Chạy trực tiếp |
 
-            **Yêu cầu hệ thống:** Windows 10 / Windows 11 trở lên (chạy trực tiếp, không cần cài thêm thư viện).
+            **Yêu cầu hệ thống:** Windows 10 / Windows 11 trở lên.
 
             ---
             ### Hướng dẫn cài đặt trên Windows:
