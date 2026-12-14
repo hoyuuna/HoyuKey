@@ -550,6 +550,55 @@
       display: block;
     }
 
+    .install-guide {
+      max-width: 580px;
+      margin: 24px auto 0;
+      padding: 24px 28px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      text-align: left;
+    }
+
+    .install-guide h3 {
+      font-size: 1rem;
+      font-weight: 600;
+      color: var(--foreground);
+      margin-bottom: 8px;
+    }
+
+    .install-guide p {
+      font-size: 0.9rem;
+      color: var(--muted-foreground);
+      margin-bottom: 12px;
+      line-height: 1.55;
+    }
+
+    .install-guide ol {
+      margin: 0;
+      padding-left: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 0.875rem;
+      color: var(--muted-foreground);
+      line-height: 1.55;
+    }
+
+    .install-guide strong {
+      color: var(--foreground);
+      font-weight: 600;
+    }
+
+    .install-guide code {
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 0.825rem;
+      padding: 2px 6px;
+      border-radius: 5px;
+      background: var(--muted);
+      color: var(--foreground);
+    }
+
     .arch-tabs {
       position: relative;
       display: inline-flex;
@@ -1161,6 +1210,17 @@
         <div id="download-meta-text" class="download-meta">
           Windows 10/11 (x64, x86, ARM64) · ~ 4.6 MB
         </div>
+      </div>
+      <div class="install-guide">
+        <h3>Hướng dẫn cài đặt trên Windows</h3>
+        <p>Tải đúng phiên bản theo kiến trúc máy về và mở chạy trực tiếp.</p>
+        <p>Nếu Windows Security chặn nhầm do phần mềm chưa có chữ ký số:</p>
+        <ol>
+          <li>Cho file <code>.exe</code> vào một thư mục riêng (ví dụ: <code>C:\HoyuKey</code> hoặc <code>D:\HoyuKey</code>).</li>
+          <li>Mở <strong>Windows Security</strong> → chọn <strong>Virus &amp; threat protection</strong>.</li>
+          <li>Tại mục <strong>Virus &amp; threat protection settings</strong>, chọn <strong>Manage settings</strong>.</li>
+          <li>Cuộn xuống mục <strong>Exclusions</strong>, chọn <strong>Add or remove exclusions</strong> rồi thêm thư mục vừa tạo.</li>
+        </ol>
       </div>
     </div>
   </section>
