@@ -141,7 +141,8 @@ jobs:
 
             ---
             ### Hướng dẫn cài đặt trên Windows:
-            Tải đúng phiên bản theo kiến trúc máy về và mở chạy trực tiếp.
+            - **Yêu cầu hệ thống:** Windows 10 / Windows 11 trở lên (x64, x86, ARM64) — chạy trực tiếp, không cần cài thêm thư viện.
+            - Tải đúng phiên bản theo kiến trúc máy về và mở chạy trực tiếp.
 
             Nếu Windows Security chặn nhầm do phần mềm chưa có chữ ký số:
             1. Cho file `.exe` vào một thư mục riêng (ví dụ: `C:\HoyuKey` hoặc `D:\HoyuKey`).
