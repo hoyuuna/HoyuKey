@@ -1,4 +1,4 @@
-name: Build and Release HoyuKey
+name: Build and Release HoyuKey (Pre-Release)
 
 on:
   push:
@@ -15,22 +15,55 @@ permissions:
 
 jobs:
   version:
-    name: Calculate Version
+    name: Calculate Pre-Release Version
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.ver.outputs.version }}
-      patch: ${{ steps.ver.outputs.patch }}
+      cargo_version: ${{ steps.ver.outputs.cargo_version }}
     steps:
-      - name: Calculate version
+      - name: Calculate 1.2.R.P version
         id: ver
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
         run: |
-          RUN_NUM=${{ github.run_number }}
-          OFFSET=157
-          PATCH=$(( RUN_NUM >= OFFSET ? RUN_NUM - OFFSET : 0 ))
-          VERSION="1.1.$PATCH"
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
-          echo "patch=$PATCH" >> $GITHUB_OUTPUT
-          echo "Calculated version: $VERSION (Build #$PATCH, Run #$RUN_NUM)"
+          python3 - <<'PY'
+          import json, os, re, urllib.request
+
+          repo = os.environ["REPO"]
+          token = os.environ["GH_TOKEN"]
+          url = f"https://api.github.com/repos/{repo}/releases?per_page=100"
+          req = urllib.request.Request(url, headers={
+              "Authorization": f"Bearer {token}",
+              "Accept": "application/vnd.github+json",
+              "User-Agent": "HoyuKey-CI"
+          })
+          with urllib.request.urlopen(req) as resp:
+              releases = json.loads(resp.read().decode("utf-8"))
+
+          pat = re.compile(r"^v?1\.2\.(\d+)\.(\d+)$")
+          best = None
+          for r in releases:
+              if r.get("draft"):
+                  continue
+              m = pat.match((r.get("tag_name") or "").strip())
+              if m:
+                  pair = (int(m.group(1)), int(m.group(2)))
+                  if best is None or pair > best:
+                      best = pair
+
+          if best is None:
+              rel_num, pre_num = 0, 1
+          else:
+              rel_num, pre_num = best[0], best[1] + 1
+
+          version = f"1.2.{rel_num}.{pre_num}"
+          cargo_version = f"1.2.{rel_num}"
+          print(f"Calculated pre-release version: {version} (Cargo: {cargo_version})")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+              f.write(f"version={version}\n")
+              f.write(f"cargo_version={cargo_version}\n")
+          PY
 
   build-windows:
     name: Build Windows (${{ matrix.arch }})
@@ -59,10 +92,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set version in Cargo.toml
+      - name: Set Cargo version
         shell: powershell
         run: |
-          $ver = "${{ needs.version.outputs.version }}"
+          $ver = "${{ needs.version.outputs.cargo_version }}"
           (Get-Content Cargo.toml) -replace '^version = ".*"', "version = `"$ver`"" | Set-Content Cargo.toml
 
       - name: Install Rust stable
@@ -82,14 +115,20 @@ jobs:
 
       - name: Run Tests
         if: matrix.can_run_tests
+        env:
+          HOYUKEY_VERSION: ${{ needs.version.outputs.version }}
         run: cargo test --target ${{ matrix.target }} --verbose
 
       - name: Compile Tests (Cross-target)
         if: "!matrix.can_run_tests"
+        env:
+          HOYUKEY_VERSION: ${{ needs.version.outputs.version }}
         run: cargo test --target ${{ matrix.target }} --no-run --verbose
 
       - name: Compile Resource & Build Release Binary
         shell: powershell
+        env:
+          HOYUKEY_VERSION: ${{ needs.version.outputs.version }}
         run: |
           rc.exe /fo app.res app.rc
           cargo rustc --release --target ${{ matrix.target }} --bin hoyukey -- -C link-arg=app.res
@@ -108,7 +147,7 @@ jobs:
           retention-days: 5
 
   publish:
-    name: Publish GitHub Release
+    name: Publish GitHub Pre-Release
     needs: [version, build-windows]
     runs-on: ubuntu-latest
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')

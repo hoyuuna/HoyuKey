@@ -3076,7 +3076,7 @@ unsafe fn paint_shadcn_ui(dc: windows_sys::Win32::Graphics::Gdi::HDC, w: i32, h:
             4 => {
                 // Bản mới nhất!
                 draw_gdip_text_centered(graphics, font_modal_title, "Bạn đang ở bản mới nhất", modal_x, modal_y + 40, modal_w, 32, fade_color(ARGB_TEXT_PRIMARY));
-                let desc = format!("HoyuKey v{} đã là phiên bản mới nhất.", crate::updater::VERSION_WITH_ARCH);
+                let desc = format!("HoyuKey v{} đã là phiên bản mới nhất.", crate::updater::version_display_string());
                 draw_gdip_text_centered(graphics, font_desc, &desc, modal_x, modal_y + 85, modal_w, 24, fade_color(ARGB_TEXT_MUTED));
 
                 // Nút "Đã hiểu": ID 50
@@ -3657,7 +3657,7 @@ unsafe fn render_page_elements(
 
             draw_gdip_text_centered(graphics, font_title, "HoyuKey", card_x, 172 - sy, card_w, 30, ARGB_TEXT_PRIMARY);
 
-            let ver_text = format!("Phiên bản: v{}", crate::updater::VERSION_WITH_ARCH);
+            let ver_text = format!("Phiên bản: v{}", crate::updater::version_display_string());
             draw_gdip_text_centered(graphics, font_desc, &ver_text, card_x, 206 - sy, card_w, 22, ARGB_TEXT_MUTED);
 
             // Nút "Kiểm tra cập nhật" hiện đại

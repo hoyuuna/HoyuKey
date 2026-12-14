@@ -1,0 +1,274 @@
+name: Promote Stable Release & WinGet
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  prepare:
+    name: Resolve Stable Version & Aggregate Changelog
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.prep.outputs.version }}
+      cargo_version: ${{ steps.prep.outputs.cargo_version }}
+      target_ref: ${{ steps.prep.outputs.target_ref }}
+      source_tag: ${{ steps.prep.outputs.source_tag }}
+    steps:
+      - name: Compute 1.2.(R+1).0 & collect pre-release changelogs
+        id: prep
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          DEFAULT_SHA: ${{ github.sha }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, urllib.request
+
+          repo = os.environ["REPO"]
+          token = os.environ["GH_TOKEN"]
+          headers = {
+              "Authorization": f"Bearer {token}",
+              "Accept": "application/vnd.github+json",
+              "User-Agent": "HoyuKey-CI"
+          }
+
+          def api_get(path):
+              req = urllib.request.Request(f"https://api.github.com/repos/{repo}{path}", headers=headers)
+              with urllib.request.urlopen(req) as resp:
+                  return json.loads(resp.read().decode("utf-8"))
+
+          releases = api_get("/releases?per_page=100")
+          pat = re.compile(r"^v?1\.2\.(\d+)\.(\d+)$")
+
+          parsed = []
+          for r in releases:
+              if r.get("draft"):
+                  continue
+              tag = (r.get("tag_name") or "").strip()
+              m = pat.match(tag)
+              if m:
+                  parsed.append((int(m.group(1)), int(m.group(2)), tag, r))
+
+          if not parsed:
+              next_rel = 1
+              source_tag = ""
+              target_ref = os.environ["DEFAULT_SHA"]
+              pre_items = []
+          else:
+              parsed.sort(key=lambda x: (x[0], x[1]))
+              latest_rel, latest_pre, latest_tag, _ = parsed[-1]
+              next_rel = latest_rel + 1
+              source_tag = latest_tag
+              target_ref = latest_tag
+              # Gom toàn bộ pre-release của chu kỳ hiện tại (1.2.<latest_rel>.<p> với p > 0)
+              pre_items = [item for item in parsed if item[0] == latest_rel and item[1] > 0]
+
+          def extract_whats_new(body):
+              if not body:
+                  return ""
+              lines = [l.rstrip() for l in body.splitlines()]
+              for i, line in enumerate(lines):
+                  if "**Có gì mới?**" in line:
+                      collected = []
+                      for nxt in lines[i + 1:]:
+                          if not nxt.strip():
+                              break
+                          if nxt.startswith("Phiên bản") or nxt.startswith("Commit:") or nxt.startswith("|"):
+                              break
+                          collected.append(nxt.strip())
+                      if collected:
+                          return " ".join(collected)
+              return ""
+
+          changelog_lines = []
+          for _, _, tag, r in pre_items:
+              note = extract_whats_new(r.get("body") or "")
+              if note:
+                  changelog_lines.append(f"- **{tag}**: {note}")
+              else:
+                  changelog_lines.append(f"- **{tag}**")
+
+          if not changelog_lines:
+              changelog_lines.append("- Phát hành bản ổn định mới nhất từ nhánh 1.2.")
+
+          changelog_text = "\n".join(changelog_lines)
+          with open("changelog.md", "w", encoding="utf-8") as f:
+              f.write(changelog_text + "\n")
+
+          version = f"1.2.{next_rel}.0"
+          cargo_version = f"1.2.{next_rel}"
+          print(f"Promoting {source_tag or target_ref} -> {version}")
+          print("Aggregated changelog:\n" + changelog_text)
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+              f.write(f"version={version}\n")
+              f.write(f"cargo_version={cargo_version}\n")
+              f.write(f"target_ref={target_ref}\n")
+              f.write(f"source_tag={source_tag}\n")
+          PY
+
+      - name: Upload aggregated changelog
+        uses: actions/upload-artifact@v4
+        with:
+          name: stable-changelog
+          path: changelog.md
+          retention-days: 1
+
+  build-windows:
+    name: Build Stable Windows (${{ matrix.arch }})
+    needs: prepare
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            msvc_arch: x64
+            target: x86_64-pc-windows-msvc
+            asset_name: HoyuKey_x64.exe
+            can_run_tests: true
+          - arch: x86
+            msvc_arch: x86
+            target: i686-pc-windows-msvc
+            asset_name: HoyuKey_x86.exe
+            can_run_tests: true
+          - arch: arm64
+            msvc_arch: x64_arm64
+            target: aarch64-pc-windows-msvc
+            asset_name: HoyuKey_arm64.exe
+            can_run_tests: false
+    steps:
+      - name: Checkout latest pre-release commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.target_ref }}
+
+      - name: Set Cargo version
+        shell: powershell
+        run: |
+          $ver = "${{ needs.prepare.outputs.cargo_version }}"
+          (Get-Content Cargo.toml) -replace '^version = ".*"', "version = `"$ver`"" | Set-Content Cargo.toml
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - name: Setup MSVC Developer Environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.msvc_arch }}
+
+      - name: Run Tests
+        if: matrix.can_run_tests
+        env:
+          HOYUKEY_VERSION: ${{ needs.prepare.outputs.version }}
+        run: cargo test --target ${{ matrix.target }} --verbose
+
+      - name: Compile Tests (Cross-target)
+        if: "!matrix.can_run_tests"
+        env:
+          HOYUKEY_VERSION: ${{ needs.prepare.outputs.version }}
+        run: cargo test --target ${{ matrix.target }} --no-run --verbose
+
+      - name: Compile Resource & Build Release Binary
+        shell: powershell
+        env:
+          HOYUKEY_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          rc.exe /fo app.res app.rc
+          cargo rustc --release --target ${{ matrix.target }} --bin hoyukey -- -C link-arg=app.res
+
+      - name: Prepare Binary
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force -Path dist
+          Copy-Item "target/${{ matrix.target }}/release/hoyukey.exe" "dist/${{ matrix.asset_name }}"
+
+      - name: Upload Windows Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: stable-hoyukey-${{ matrix.arch }}
+          path: dist/${{ matrix.asset_name }}
+          retention-days: 5
+
+  publish:
+    name: Publish Stable Release & Trigger WinGet
+    needs: [prepare, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Windows Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: stable-hoyukey-*
+          merge-multiple: true
+          path: release-assets
+
+      - name: Download Aggregated Changelog
+        uses: actions/download-artifact@v4
+        with:
+          name: stable-changelog
+          path: .
+
+      - name: Compose Release Notes
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          SOURCE_TAG: ${{ needs.prepare.outputs.source_tag }}
+          TARGET_REF: ${{ needs.prepare.outputs.target_ref }}
+        run: |
+          cat <<EOF > release_notes.md
+          HoyuKey v${VERSION}
+          **Có gì mới?**
+          $(cat changelog.md)
+
+          Phiên bản ổn định (tổng hợp từ ${SOURCE_TAG:-$TARGET_REF})
+
+          | File | Nền tảng | Mô tả |
+          | :--- | :--- | :--- |
+          | \`HoyuKey_x64.exe\` | Windows x64 (64-bit) | Chạy trực tiếp |
+          | \`HoyuKey_x86.exe\` | Windows x86 (32-bit) | Chạy trực tiếp |
+          | \`HoyuKey_arm64.exe\` | Windows ARM64 | Chạy trực tiếp |
+
+          **Yêu cầu hệ thống:** Windows 10 / Windows 11 trở lên.
+
+          ---
+          ### Hướng dẫn cài đặt trên Windows:
+          - Cài nhanh qua WinGet: \`winget install Hoyuuna.HoyuKey\`
+          - Hoặc tải đúng phiên bản theo kiến trúc máy về và mở chạy trực tiếp.
+
+          Nếu Windows Security chặn nhầm do phần mềm chưa có chữ ký số:
+          1. Cho file \`.exe\` vào một thư mục riêng (ví dụ: \`C:\HoyuKey\` hoặc \`D:\HoyuKey\`).
+          2. Mở **Windows Security** -> chọn **Virus & threat protection**.
+          3. Tại mục **Virus & threat protection settings**, chọn **Manage settings**.
+          4. Cuộn xuống mục **Exclusions**, chọn **Add or remove exclusions** rồi thêm thư mục vừa tạo.
+          EOF
+
+      - name: Publish GitHub Stable Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ needs.prepare.outputs.version }}
+          name: "HoyuKey v${{ needs.prepare.outputs.version }}"
+          body_path: release_notes.md
+          prerelease: false
+          draft: false
+          make_latest: true
+          files: |
+            release-assets/HoyuKey_x64.exe
+            release-assets/HoyuKey_x86.exe
+            release-assets/HoyuKey_arm64.exe
+
+      - name: Submit Update PR to WinGet
+        if: ${{ secrets.WINGET_TOKEN != '' }}
+        uses: vedantmgoyal9/winget-releaser@v2
+        with:
+          identifier: Hoyuuna.HoyuKey
+          version: ${{ needs.prepare.outputs.version }}
+          installers-regex: '\.exe$'
+          token: ${{ secrets.WINGET_TOKEN }}

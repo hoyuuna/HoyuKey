@@ -9,14 +9,17 @@ use windows_sys::Win32::Networking::WinInet::{
     INTERNET_FLAG_RELOAD, INTERNET_FLAG_SECURE, INTERNET_OPEN_TYPE_DIRECT,
 };
 
-pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const CURRENT_VERSION: &str = match option_env!("HOYUKEY_VERSION") {
+    Some(v) => v,
+    None => env!("CARGO_PKG_VERSION"),
+};
 
 #[cfg(target_arch = "x86")]
-pub const VERSION_WITH_ARCH: &str = concat!(env!("CARGO_PKG_VERSION"), " x86");
+pub const ARCH_LABEL: &str = "x86";
 #[cfg(target_arch = "aarch64")]
-pub const VERSION_WITH_ARCH: &str = concat!(env!("CARGO_PKG_VERSION"), " arm64");
+pub const ARCH_LABEL: &str = "arm64";
 #[cfg(not(any(target_arch = "x86", target_arch = "aarch64")))]
-pub const VERSION_WITH_ARCH: &str = concat!(env!("CARGO_PKG_VERSION"), " x64");
+pub const ARCH_LABEL: &str = "x64";
 
 #[cfg(target_arch = "x86")]
 pub const RELEASE_ASSET_NAME: &str = "HoyuKey_x86.exe";
@@ -24,6 +27,28 @@ pub const RELEASE_ASSET_NAME: &str = "HoyuKey_x86.exe";
 pub const RELEASE_ASSET_NAME: &str = "HoyuKey_arm64.exe";
 #[cfg(not(any(target_arch = "x86", target_arch = "aarch64")))]
 pub const RELEASE_ASSET_NAME: &str = "HoyuKey_x64.exe";
+
+pub const WINGET_PACKAGE_ID: &str = "Hoyuuna.HoyuKey";
+
+/// Nhận diện xem HoyuKey hiện tại có được cài đặt qua WinGet hay không
+pub fn is_winget_install() -> bool {
+    std::env::current_exe()
+        .ok()
+        .map(|p| {
+            let s = p.to_string_lossy().to_ascii_lowercase();
+            s.contains("\\microsoft\\winget\\packages\\hoyuuna.hoyukey")
+        })
+        .unwrap_or(false)
+}
+
+/// Chuỗi phiên bản hiển thị trong About / Modal / Crash Report (vd: "1.2.0.1 x64" hoặc "1.2.1.0 x64 (WinGet)")
+pub fn version_display_string() -> String {
+    if is_winget_install() {
+        format!("{} {} (WinGet)", CURRENT_VERSION, ARCH_LABEL)
+    } else {
+        format!("{} {}", CURRENT_VERSION, ARCH_LABEL)
+    }
+}
 
 // 0: Không hiện modal
 // 1: Đang kiểm tra cập nhật...
@@ -111,8 +136,9 @@ pub fn start_checking_update(hwnd: HWND) {
                     *CHANGELOG_BODY.lock().unwrap() = rel.body.clone();
                 }
 
-                // Kiểm tra bản phát hành phù hợp (bao gồm cả pre-release nếu người dùng bật tùy chọn)
-                let update_prerelease = crate::GLOBAL_STATE.lock().unwrap().config.update_prerelease;
+                // Bản WinGet chỉ theo dõi bản stable; bản portable hỗ trợ thêm pre-release nếu người dùng bật
+                let update_prerelease = !is_winget_install()
+                    && crate::GLOBAL_STATE.lock().unwrap().config.update_prerelease;
                 let target_release = if update_prerelease {
                     releases.first()
                 } else {
@@ -147,7 +173,8 @@ pub fn start_checking_update(hwnd: HWND) {
 
 /// Kiểm tra cập nhật ngầm không làm gián đoạn người dùng (dùng khi khởi động)
 pub fn check_update_silent() {
-    let update_prerelease = crate::GLOBAL_STATE.lock().unwrap().config.update_prerelease;
+    let update_prerelease = !is_winget_install()
+        && crate::GLOBAL_STATE.lock().unwrap().config.update_prerelease;
     if let Ok(releases) = fetch_all_releases() {
         let target_release = if update_prerelease {
             releases.first()
@@ -615,6 +642,48 @@ fn download_file(url: &str, dest: &std::path::Path) -> Result<(), String> {
 }
 
 fn perform_update(hwnd: HWND, download_url: &str) {
+    // Nếu cài đặt qua WinGet: nâng cấp trực tiếp bằng `winget upgrade` để đồng bộ gói WinGet
+    if is_winget_install() {
+        let exe_path = std::env::current_exe().ok();
+        let exe_name = exe_path
+            .as_ref()
+            .and_then(|p| p.file_name())
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "HoyuKey.exe".to_string());
+        let relaunch = exe_path
+            .as_ref()
+            .map(|p| format!("\"{}\"", p.to_string_lossy()))
+            .unwrap_or_else(|| "hoyukey".to_string());
+
+        let bat_file = std::env::temp_dir().join("update_hoyukey_winget.bat");
+        let bat_content = format!(
+            "@echo off\r\n\
+chcp 65001 >nul\r\n\
+taskkill /f /im \"{}\" >nul 2>&1\r\n\
+timeout /t 1 /nobreak >nul\r\n\
+winget upgrade --id {} --exact --silent --accept-package-agreements --accept-source-agreements >nul 2>&1\r\n\
+start \"\" {}\r\n\
+del \"%~f0\" >nul 2>&1\r\n",
+            exe_name, WINGET_PACKAGE_ID, relaunch
+        );
+
+        if std::fs::write(&bat_file, bat_content).is_err() {
+            MODAL_STATE.store(5, Ordering::SeqCst);
+            unsafe { InvalidateRect(hwnd, null_mut(), 0); }
+            return;
+        }
+
+        let mut cmd = std::process::Command::new("cmd");
+        cmd.args(["/C", &bat_file.to_string_lossy()]);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+        }
+        let _ = cmd.spawn();
+        std::process::exit(0);
+    }
+
     let current_exe = match std::env::current_exe() {
         Ok(p) => p,
         Err(_) => {

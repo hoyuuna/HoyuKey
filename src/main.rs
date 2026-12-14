@@ -67,7 +67,7 @@ fn install_crash_logger() {
         let bt = std::backtrace::Backtrace::force_capture();
         let report = format!(
             "HoyuKey v{} Crash Report\nLocation: {}\nMessage: {}\n\nBacktrace:\n{}",
-            crate::updater::VERSION_WITH_ARCH,
+            crate::updater::version_display_string(),
             loc,
             msg,
             bt
