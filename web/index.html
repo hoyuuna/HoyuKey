@@ -494,6 +494,7 @@
     }
 
     .arch-tabs {
+      position: relative;
       display: inline-flex;
       gap: 6px;
       padding: 4px;
@@ -502,7 +503,21 @@
       border-radius: var(--radius);
     }
 
+    .arch-slider {
+      position: absolute;
+      top: 4px;
+      left: 0;
+      height: calc(100% - 8px);
+      background: var(--foreground);
+      border-radius: calc(var(--radius) - 4px);
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), width 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+      pointer-events: none;
+      z-index: 0;
+    }
+
     .arch-tab {
+      position: relative;
+      z-index: 1;
       background: transparent;
       color: var(--muted-foreground);
       border: 1px solid transparent;
@@ -512,16 +527,14 @@
       font-size: 0.85rem;
       font-weight: 500;
       cursor: pointer;
-      transition: all 0.18s ease;
+      transition: color 0.22s ease;
     }
 
     .arch-tab:hover {
       color: var(--foreground);
-      background: rgba(255, 255, 255, 0.05);
     }
 
     .arch-tab.active {
-      background: var(--foreground);
       color: var(--background);
       font-weight: 600;
     }
@@ -996,6 +1009,7 @@
       <p>Tải HoyuKey miễn phí và bắt đầu gõ tiếng Việt mượt mà ngay hôm nay.</p>
       <div class="download-box">
         <div class="arch-tabs" role="tablist" aria-label="Chọn kiến trúc Windows">
+          <div class="arch-slider" id="arch-slider" aria-hidden="true"></div>
           <button type="button" class="arch-tab active" data-arch="x64" onclick="selectArch('x64')">Windows x64</button>
           <button type="button" class="arch-tab" data-arch="x86" onclick="selectArch('x86')">Windows x86 (32-bit)</button>
           <button type="button" class="arch-tab" data-arch="arm64" onclick="selectArch('arm64')">Windows ARM64</button>
@@ -1063,10 +1077,19 @@
       arm64: { url: 'https://github.com/hoyuuna/HoyuKey/releases/latest', size: '4.6 MB', version: '' }
     };
 
+    function updateArchSlider() {
+      const slider = document.getElementById('arch-slider');
+      const activeBtn = document.querySelector('.arch-tab.active');
+      if (!slider || !activeBtn) return;
+      slider.style.width = activeBtn.offsetWidth + 'px';
+      slider.style.transform = 'translateX(' + activeBtn.offsetLeft + 'px)';
+    }
+
     function renderDownloadCard() {
       document.querySelectorAll('.arch-tab').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.arch === selectedArch);
       });
+      updateArchSlider();
       const info = releaseAssetsByArch[selectedArch];
       const meta = ARCH_META[selectedArch];
       const mainBtn = document.getElementById('main-download-btn');
@@ -1122,13 +1145,8 @@
         const releases = await res.json();
         const validReleases = releases.filter(r => !r.draft);
         const stable = validReleases.find(r => !r.prerelease);
-        const latestMultiArch = validReleases.find(r =>
-          findAssetForArch(r, 'x64') && findAssetForArch(r, 'x86') && findAssetForArch(r, 'arm64')
-        );
-        // Nếu bản stable mới nhất chưa có đủ cả 3 kiến trúc (x64/x86/ARM64), dùng bản đa kiến trúc mới nhất cho đồng bộ cả 3 tab
-        const primary = (stable && findAssetForArch(stable, 'x86') && findAssetForArch(stable, 'arm64'))
-          ? stable
-          : (latestMultiArch || stable || validReleases[0]);
+        const latestAny = validReleases[0];
+        const primary = stable || latestAny;
         if (!primary) return;
 
         const heroVersion = primary.tag_name || '';
@@ -1166,6 +1184,10 @@
       }
     }
 
+    window.addEventListener('resize', updateArchSlider, { passive: true });
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(updateArchSlider);
+    }
     updateLatestRelease();
   </script>
 </body>
