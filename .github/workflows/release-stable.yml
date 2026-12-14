@@ -203,6 +203,8 @@ jobs:
     name: Publish Stable Release & Trigger WinGet
     needs: [prepare, build-windows]
     runs-on: ubuntu-latest
+    env:
+      WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
     steps:
       - name: Download Windows Artifacts
         uses: actions/download-artifact@v4
@@ -265,7 +267,7 @@ jobs:
             release-assets/HoyuKey_arm64.exe
 
       - name: Submit Update PR to WinGet
-        if: ${{ secrets.WINGET_TOKEN != '' }}
+        if: ${{ env.WINGET_TOKEN != '' }}
         uses: vedantmgoyal9/winget-releaser@v2
         with:
           identifier: Hoyuuna.HoyuKey
