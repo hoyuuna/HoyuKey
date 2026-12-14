@@ -535,35 +535,50 @@ unsafe fn low_level_keyboard_proc_inner(
         }
     }
 
+    // Phím tắt chuyển mã nhanh Clipboard: Ctrl + Shift + F6 (VK_F6 = 0x75)
+    // Dùng GetAsyncKeyState (trạng thái phần cứng thời gian thực) vì GetKeyState trong WH_KEYBOARD_LL
+    // chỉ phản ánh hàng đợi tin nhắn của riêng tiến trình HoyuKey.
+    if is_down && repeat_count == 0 && vk == 0x75 {
+        let ctrl_down_rt = CTRL_IS_DOWN.load(Ordering::SeqCst)
+            || (GetAsyncKeyState(VK_CONTROL as i32) as u16 & 0x8000) != 0
+            || (GetAsyncKeyState(0xA2) as u16 & 0x8000) != 0
+            || (GetAsyncKeyState(0xA3) as u16 & 0x8000) != 0;
+        let shift_down_rt = SHIFT_IS_DOWN.load(Ordering::SeqCst)
+            || (GetAsyncKeyState(VK_SHIFT as i32) as u16 & 0x8000) != 0
+            || (GetAsyncKeyState(0xA0) as u16 & 0x8000) != 0
+            || (GetAsyncKeyState(0xA1) as u16 & 0x8000) != 0;
+        let alt_down_rt = (GetAsyncKeyState(VK_MENU as i32) as u16 & 0x8000) != 0;
+        let win_down_rt = (GetAsyncKeyState(VK_LWIN as i32) as u16 & 0x8000) != 0
+            || (GetAsyncKeyState(VK_RWIN as i32) as u16 & 0x8000) != 0;
+
+        if ctrl_down_rt && shift_down_rt && !alt_down_rt && !win_down_rt {
+            let enabled = GLOBAL_STATE.lock().unwrap().config.toolkit_shortcut_enabled;
+            if enabled {
+                OTHER_KEY_OR_MOUSE_PRESSED.store(true, Ordering::SeqCst);
+                CTRL_SHIFT_READY.store(false, Ordering::SeqCst);
+                reset_engine();
+                BLOCKED_VK[vk_idx].store(true, Ordering::SeqCst);
+                std::thread::spawn(|| {
+                    match run_toolkit_clipboard_convert() {
+                        Ok(summary) => {
+                            crate::show_notification("HoyuKey Toolkit", &summary);
+                        }
+                        Err(err) => {
+                            crate::show_notification("HoyuKey Toolkit", err);
+                        }
+                    }
+                });
+                return 1;
+            }
+        }
+    }
+
     // 5. Nếu đang giữ Ctrl, Alt hoặc Windows -> phím tắt app khác (Ctrl+C, Ctrl+A, Alt+Tab...),
     // xóa buffer từ hiện tại và cho phím đi qua tự nhiên
     let ctrl_pressed = (GetKeyState(VK_CONTROL as i32) as u16 & 0x8000) != 0;
-    let shift_pressed = (GetKeyState(VK_SHIFT as i32) as u16 & 0x8000) != 0;
     let alt_pressed = (GetKeyState(VK_MENU as i32) as u16 & 0x8000) != 0;
     let win_pressed = (GetKeyState(VK_LWIN as i32) as u16 & 0x8000) != 0
         || (GetKeyState(VK_RWIN as i32) as u16 & 0x8000) != 0;
-
-    // Phím tắt chuyển mã nhanh Clipboard: Ctrl + Shift + F6 (VK_F6 = 0x75)
-    if is_down && vk == 0x75 && ctrl_pressed && shift_pressed && !alt_pressed && !win_pressed {
-        let enabled = GLOBAL_STATE.lock().unwrap().config.toolkit_shortcut_enabled;
-        if enabled {
-            OTHER_KEY_OR_MOUSE_PRESSED.store(true, Ordering::SeqCst);
-            CTRL_SHIFT_READY.store(false, Ordering::SeqCst);
-            reset_engine();
-            BLOCKED_VK[vk_idx].store(true, Ordering::SeqCst);
-            std::thread::spawn(|| {
-                match run_toolkit_clipboard_convert() {
-                    Ok(summary) => {
-                        crate::show_notification("HoyuKey Toolkit", &summary);
-                    }
-                    Err(err) => {
-                        crate::show_notification("HoyuKey Toolkit", err);
-                    }
-                }
-            });
-            return 1;
-        }
-    }
 
     if ctrl_pressed || alt_pressed || win_pressed {
         reset_engine();

@@ -493,6 +493,39 @@
       color: var(--muted-foreground);
     }
 
+    .arch-tabs {
+      display: inline-flex;
+      gap: 6px;
+      padding: 4px;
+      background: var(--secondary, rgba(255, 255, 255, 0.04));
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+    }
+
+    .arch-tab {
+      background: transparent;
+      color: var(--muted-foreground);
+      border: 1px solid transparent;
+      border-radius: calc(var(--radius) - 4px);
+      padding: 8px 14px;
+      font-family: inherit;
+      font-size: 0.85rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.18s ease;
+    }
+
+    .arch-tab:hover {
+      color: var(--foreground);
+      background: rgba(255, 255, 255, 0.05);
+    }
+
+    .arch-tab.active {
+      background: var(--foreground);
+      color: var(--background);
+      font-weight: 600;
+    }
+
     footer {
       border-top: 1px solid var(--border);
       padding: 40px 24px;
@@ -736,6 +769,17 @@
         line-height: 1.4;
       }
 
+      .arch-tabs {
+        width: 100%;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+      }
+
+      .arch-tab {
+        padding: 8px 6px;
+        font-size: 0.78rem;
+      }
+
       footer {
         padding: 28px 16px;
       }
@@ -929,10 +973,17 @@
           </div>
         </div>
         <div class="app-feature">
+          <div class="app-feature-icon">⇄</div>
+          <div>
+            <h4>Công cụ chuyển mã (HoyuKey Toolkit)</h4>
+            <p>Đổi bảng mã Unicode ↔ TCVN3 ↔ VNI-Windows, chuyển CHỮ HOA / chữ thường / Đầu Từ, bỏ dấu cho Clipboard (Ctrl+Shift+F6) &amp; file .txt.</p>
+          </div>
+        </div>
+        <div class="app-feature">
           <div class="app-feature-icon">⚙</div>
           <div>
-            <h4>Khởi động cùng Windows &amp; tự cập nhật</h4>
-            <p>Tùy chọn khởi động cùng hệ thống, giới hạn RAM chạy ngầm và kiểm tra cập nhật tự động.</p>
+            <h4>Đa kiến trúc Windows &amp; tự cập nhật</h4>
+            <p>Hỗ trợ native Windows x64, x86 (32-bit) &amp; ARM64, khởi động cùng hệ thống, giới hạn RAM và tự nhận diện CPU khi cập nhật.</p>
           </div>
         </div>
       </div>
@@ -944,12 +995,17 @@
       <h2>Sẵn sàng trải nghiệm?</h2>
       <p>Tải HoyuKey miễn phí và bắt đầu gõ tiếng Việt mượt mà ngay hôm nay.</p>
       <div class="download-box">
-        <a id="main-download-btn" href="https://github.com/hoyuuna/HoyuKey/releases/download/v1.1.7/HoyuKey.exe" class="btn btn-primary btn-lg">
+        <div class="arch-tabs" role="tablist" aria-label="Chọn kiến trúc Windows">
+          <button type="button" class="arch-tab active" data-arch="x64" onclick="selectArch('x64')">Windows x64</button>
+          <button type="button" class="arch-tab" data-arch="x86" onclick="selectArch('x86')">Windows x86 (32-bit)</button>
+          <button type="button" class="arch-tab" data-arch="arm64" onclick="selectArch('arm64')">Windows ARM64</button>
+        </div>
+        <a id="main-download-btn" href="https://github.com/hoyuuna/HoyuKey/releases/latest" class="btn btn-primary btn-lg">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
-          Tải xuống cho Windows x64
+          <span id="main-download-label">Tải xuống cho Windows x64</span>
         </a>
         <div id="download-meta-text" class="download-meta">
-          Phiên bản v1.1.7 · Windows 10/11 · ~ 4.6 MB
+          Windows 10/11 (x64, x86, ARM64) · ~ 4.6 MB
         </div>
       </div>
     </div>
@@ -994,43 +1050,112 @@
       });
     });
 
+    const ARCH_META = {
+      x64: { label: 'Windows x64 (64-bit)', names: ['hoyukey_x64.exe', 'hoyukey.exe'] },
+      x86: { label: 'Windows x86 (32-bit)', names: ['hoyukey_x86.exe', 'hoyukey-x86.exe'] },
+      arm64: { label: 'Windows ARM64', names: ['hoyukey_arm64.exe', 'hoyukey-arm64.exe'] }
+    };
+
+    let selectedArch = 'x64';
+    let releaseAssetsByArch = {
+      x64: { url: 'https://github.com/hoyuuna/HoyuKey/releases/latest', size: '4.6 MB', version: '' },
+      x86: { url: 'https://github.com/hoyuuna/HoyuKey/releases/latest', size: '4.6 MB', version: '' },
+      arm64: { url: 'https://github.com/hoyuuna/HoyuKey/releases/latest', size: '4.6 MB', version: '' }
+    };
+
+    function renderDownloadCard() {
+      document.querySelectorAll('.arch-tab').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.arch === selectedArch);
+      });
+      const info = releaseAssetsByArch[selectedArch];
+      const meta = ARCH_META[selectedArch];
+      const mainBtn = document.getElementById('main-download-btn');
+      const mainLabel = document.getElementById('main-download-label');
+      const downloadMeta = document.getElementById('download-meta-text');
+      if (mainBtn && info.url) mainBtn.href = info.url;
+      if (mainLabel) mainLabel.textContent = 'Tải xuống cho ' + meta.label;
+      if (downloadMeta) {
+        const verPart = info.version ? ('Phiên bản ' + info.version + ' · ') : '';
+        downloadMeta.textContent = verPart + meta.label + ' · ~ ' + info.size;
+      }
+    }
+
+    function selectArch(arch) {
+      if (!ARCH_META[arch]) return;
+      selectedArch = arch;
+      renderDownloadCard();
+    }
+
+    async function detectUserArch() {
+      try {
+        if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) {
+          const data = await navigator.userAgentData.getHighEntropyValues(['architecture', 'bitness']);
+          const arch = (data.architecture || '').toLowerCase();
+          if (arch.includes('arm')) return 'arm64';
+          if (data.bitness === '32') return 'x86';
+          return 'x64';
+        }
+      } catch (_) {}
+      const ua = (navigator.userAgent || '').toLowerCase();
+      if (ua.includes('arm64') || ua.includes('aarch64')) return 'arm64';
+      if (ua.includes('windows') && !ua.includes('win64') && !ua.includes('wow64') && !ua.includes('x64')) return 'x86';
+      return 'x64';
+    }
+
+    function findAssetForArch(release, arch) {
+      if (!release || !Array.isArray(release.assets)) return null;
+      const targets = ARCH_META[arch].names;
+      for (const t of targets) {
+        const found = release.assets.find(a => (a.name || '').toLowerCase() === t);
+        if (found) return found;
+      }
+      return null;
+    }
+
     async function updateLatestRelease() {
+      selectedArch = await detectUserArch();
+      renderDownloadCard();
+
       try {
         const res = await fetch('https://api.github.com/repos/hoyuuna/HoyuKey/releases');
         if (!res.ok) return;
         const releases = await res.json();
-        const stable = releases.find(r => !r.prerelease && !r.draft);
-        if (!stable) return;
+        const validReleases = releases.filter(r => !r.draft);
+        const stable = validReleases.find(r => !r.prerelease);
+        const latestAny = validReleases[0];
+        const primary = stable || latestAny;
+        if (!primary) return;
 
-        const version = stable.tag_name || 'v1.1.7';
-        const asset = (stable.assets && stable.assets.find(a => a.name.endsWith('.exe'))) || (stable.assets && stable.assets[0]);
-
-        let sizeText = '4.6 MB';
-        let downloadUrl = 'https://github.com/hoyuuna/HoyuKey/releases/download/' + version + '/HoyuKey.exe';
-
-        if (asset) {
-          if (asset.size) {
-            sizeText = (asset.size / (1024 * 1024)).toFixed(1) + ' MB';
-          }
-          if (asset.browser_download_url) {
-            downloadUrl = asset.browser_download_url;
-          }
-        }
-
+        const heroVersion = primary.tag_name || '';
         const heroBtnText = document.getElementById('hero-download-text');
-        if (heroBtnText) {
-          heroBtnText.textContent = 'Tải HoyuKey ' + version;
+        if (heroBtnText && heroVersion) {
+          heroBtnText.textContent = 'Tải HoyuKey ' + heroVersion;
         }
 
-        const downloadMeta = document.getElementById('download-meta-text');
-        if (downloadMeta) {
-          downloadMeta.textContent = 'Phiên bản ' + version + ' · Windows 10/11 · ~ ' + sizeText;
+        for (const arch of ['x64', 'x86', 'arm64']) {
+          // Ưu tiên bản ổn định nếu có đủ file cho kiến trúc đó, nếu chưa có thì lấy bản mới nhất có hỗ trợ
+          let chosenRelease = primary;
+          let asset = findAssetForArch(primary, arch);
+          if (!asset) {
+            for (const r of validReleases) {
+              const found = findAssetForArch(r, arch);
+              if (found) {
+                chosenRelease = r;
+                asset = found;
+                break;
+              }
+            }
+          }
+          if (asset && asset.browser_download_url) {
+            releaseAssetsByArch[arch] = {
+              url: asset.browser_download_url,
+              size: asset.size ? (asset.size / (1024 * 1024)).toFixed(1) + ' MB' : '4.6 MB',
+              version: chosenRelease.tag_name || heroVersion
+            };
+          }
         }
 
-        const mainBtn = document.getElementById('main-download-btn');
-        if (mainBtn && downloadUrl) {
-          mainBtn.href = downloadUrl;
-        }
+        renderDownloadCard();
       } catch (err) {
         console.warn('Không thể đồng bộ phiên bản mới nhất:', err);
       }
