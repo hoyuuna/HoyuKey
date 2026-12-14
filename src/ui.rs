@@ -28,7 +28,7 @@ const WM_MOUSEWHEEL: u32 = 0x020A;
 static SCROLL_Y: AtomicI32 = AtomicI32::new(0);
 static TARGET_SCROLL_Y: AtomicI32 = AtomicI32::new(0);
 
-use crate::config::{Charset, Config, InputMethod, MacroEntry, SwitchKey};
+use crate::config::{CaseMode, Charset, Config, InputMethod, MacroEntry, SwitchKey};
 use crate::tray::WM_APP_UPDATE_TRAY;
 use crate::GLOBAL_STATE;
 
@@ -82,6 +82,9 @@ static MACRO_LIST_HEIGHT_ANIM: AtomicU32 = AtomicU32::new(48);
 static CARET_BLINK_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 static REMEMBER_APP_PROGRESS: AtomicU32 = AtomicU32::new(0);
 static NERD_MODE_PROGRESS: AtomicU32 = AtomicU32::new(0);
+static TOOLKIT_STRIP_PROGRESS: AtomicU32 = AtomicU32::new(0);
+static TOOLKIT_SHORTCUT_PROGRESS: AtomicU32 = AtomicU32::new(1000);
+static TOOLKIT_STATUS_TEXT: Mutex<String> = Mutex::new(String::new());
 static CRASH_LOG_TEXT: Mutex<String> = Mutex::new(String::new());
 static CRASH_COPIED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -310,6 +313,14 @@ static ALL_SEARCH_ITEMS: &[SearchSettingItem] = &[
         category: "Giới thiệu",
         keywords: "cap nhat ca ban thu nghiem pre release prerelease beta thu nghiem som nhat",
         kind: SearchItemKind::Toggle,
+    },
+    SearchSettingItem {
+        id: 25,
+        title: "Công cụ chuyển mã (Toolkit)",
+        desc: "Chuyển bảng mã, HOA/thường, bỏ dấu Clipboard & file .txt (Ctrl+Shift+F6)",
+        category: "Công cụ",
+        keywords: "cong cu chuyen ma toolkit clipboard unicode tcvn3 vni hoa thuong dau tu bo dau f6 file txt",
+        kind: SearchItemKind::Action(7),
     },
     SearchSettingItem {
         id: 19,
@@ -593,6 +604,10 @@ fn handle_search_item_click(item_id: u32, hwnd: HWND) {
                 state.config.save();
             }
         }
+        25 => {
+            start_page_transition(hwnd, 7, 1);
+            return;
+        }
         _ => {}
     }
     unsafe {
@@ -858,6 +873,8 @@ pub fn show_settings_window() {
         BROWSER_INPUT_FOCUSED.store(false, Ordering::SeqCst);
         REMEMBER_APP_PROGRESS.store(if state.config.remember_app_state { 1000 } else { 0 }, Ordering::SeqCst);
         NERD_MODE_PROGRESS.store(if state.config.nerd_mode { 1000 } else { 0 }, Ordering::SeqCst);
+        TOOLKIT_STRIP_PROGRESS.store(if state.config.toolkit_strip_marks { 1000 } else { 0 }, Ordering::SeqCst);
+        TOOLKIT_SHORTCUT_PROGRESS.store(if state.config.toolkit_shortcut_enabled { 1000 } else { 0 }, Ordering::SeqCst);
         RAM_LIMIT_PROGRESS.store(if state.config.limit_ram { 1000 } else { 0 }, Ordering::SeqCst);
         RAM_LIMIT_ANIM.store(if state.config.limit_ram { 1000 } else { 0 }, Ordering::SeqCst);
         HOVER_ITEM.store(-1, Ordering::SeqCst);
@@ -1059,6 +1076,8 @@ unsafe extern "system" fn settings_wnd_proc(
                 advance_anim(if config.browser_compatibility { 1000 } else { 0 }, &BROWSER_INPUT_ANIM);
                 advance_anim(if config.remember_app_state { 1000 } else { 0 }, &REMEMBER_APP_PROGRESS);
                 advance_anim(if config.nerd_mode { 1000 } else { 0 }, &NERD_MODE_PROGRESS);
+                advance_anim(if config.toolkit_strip_marks { 1000 } else { 0 }, &TOOLKIT_STRIP_PROGRESS);
+                advance_anim(if config.toolkit_shortcut_enabled { 1000 } else { 0 }, &TOOLKIT_SHORTCUT_PROGRESS);
                 advance_anim(if config.limit_ram { 1000 } else { 0 }, &RAM_LIMIT_PROGRESS);
                 advance_anim(if config.limit_ram { 1000 } else { 0 }, &RAM_LIMIT_ANIM);
                 advance_anim(1000, &SEARCH_ANIM_PROGRESS);
@@ -1668,7 +1687,7 @@ fn get_max_scroll_for_page(page: u8) -> i32 {
                 }
             };
             if !has_query {
-                154
+                228
             } else {
                 let total_bottom = 140 + (count as i32) * 74 + 20;
                 (total_bottom - 570).max(0)
@@ -1709,6 +1728,7 @@ fn get_max_scroll_for_page(page: u8) -> i32 {
             let total_bottom = 354 + list_h + 24;
             (total_bottom - 570).max(0)
         }
+        7 => 94,
         _ => 0,
     }
 }
@@ -1818,6 +1838,10 @@ fn get_hovered_item(x: i32, y: i32, client_w: i32, page: u8) -> i32 {
             // Menu item 6: Giới thiệu: y = 608..670
             if x >= card_x && x <= card_right && y_content >= 608 && y_content <= 670 {
                 return 13;
+            }
+            // Menu item 7: Công cụ chuyển mã: y = 682..744
+            if x >= card_x && x <= card_right && y_content >= 682 && y_content <= 744 {
+                return 17;
             }
         } else {
             let query = {
@@ -2054,6 +2078,51 @@ fn get_hovered_item(x: i32, y: i32, client_w: i32, page: u8) -> i32 {
                     }
                 }
             }
+        } else if page == 7 {
+            let left_text = card_x + 20;
+            let inner_w = card_w - 40;
+            // Card 1: Bảng mã nguồn (y = 98..134) & đích (y = 144..180)
+            let seg_w = 276;
+            let seg_x = right_ctrl - seg_w;
+            let seg_item = seg_w / 3;
+            if y_content >= 98 && y_content <= 134 && x >= seg_x && x <= right_ctrl {
+                let idx = ((x - seg_x) / seg_item).clamp(0, 2);
+                return 80 + idx;
+            }
+            if y_content >= 144 && y_content <= 180 && x >= seg_x && x <= right_ctrl {
+                let idx = ((x - seg_x) / seg_item).clamp(0, 2);
+                return 83 + idx;
+            }
+            // Nút Đảo bảng mã (y = 192..226)
+            if y_content >= 192 && y_content <= 226 && x >= left_text && x <= right_ctrl {
+                return 86;
+            }
+            // Card 2: Chuyển chữ 4 nút (y = 294..328)
+            if y_content >= 294 && y_content <= 328 && x >= left_text && x <= right_ctrl {
+                let btn_w = (inner_w - 18) / 4;
+                for i in 0..4 {
+                    let bx = left_text + i * (btn_w + 6);
+                    if x >= bx && x <= bx + btn_w {
+                        return 87 + i;
+                    }
+                }
+            }
+            // Công tắc Loại bỏ dấu (y = 354..394)
+            if y_content >= 354 && y_content <= 394 && x >= right_ctrl - 52 && x <= right_ctrl {
+                return 91;
+            }
+            // Card 3: Công tắc Phím tắt Ctrl+Shift+F6 (y = 434..476)
+            if y_content >= 434 && y_content <= 476 && x >= right_ctrl - 52 && x <= right_ctrl {
+                return 92;
+            }
+            // Card 4: Nút Chuyển mã Clipboard ngay (y = 516..556)
+            if y_content >= 516 && y_content <= 556 && x >= left_text && x <= right_ctrl {
+                return 93;
+            }
+            // Card 4: Nút Chuyển mã file .txt (y = 566..602)
+            if y_content >= 566 && y_content <= 602 && x >= left_text && x <= right_ctrl {
+                return 94;
+            }
         }
     }
 
@@ -2209,6 +2278,11 @@ fn handle_mouse_click(hwnd: HWND, x: i32, y: i32, client_w: i32) {
 
             if x >= card_x && x <= card_right && y_content >= 608 && y_content <= 670 {
                 start_page_transition(hwnd, 3, 1);
+                return;
+            }
+
+            if x >= card_x && x <= card_right && y_content >= 682 && y_content <= 744 {
+                start_page_transition(hwnd, 7, 1);
                 return;
             }
         } else {
@@ -2554,6 +2628,66 @@ fn handle_mouse_click(hwnd: HWND, x: i32, y: i32, client_w: i32) {
                     }
                     changed = true;
                 }
+            }
+        } else if page == 7 {
+            let left_text = card_x + 20;
+            let inner_w = card_w - 40;
+            let seg_w = 276;
+            let seg_x = right_ctrl - seg_w;
+            let seg_item = seg_w / 3;
+            let charsets = [Charset::Unicode, Charset::Tcvn3, Charset::VniWindows];
+
+            if y_content >= 98 && y_content <= 134 && x >= seg_x && x <= right_ctrl {
+                let idx = ((x - seg_x) / seg_item).clamp(0, 2) as usize;
+                state.config.toolkit_src_charset = charsets[idx];
+                changed = true;
+            } else if y_content >= 144 && y_content <= 180 && x >= seg_x && x <= right_ctrl {
+                let idx = ((x - seg_x) / seg_item).clamp(0, 2) as usize;
+                state.config.toolkit_dst_charset = charsets[idx];
+                changed = true;
+            } else if y_content >= 192 && y_content <= 226 && x >= left_text && x <= right_ctrl {
+                let cfg = &mut state.config;
+                std::mem::swap(&mut cfg.toolkit_src_charset, &mut cfg.toolkit_dst_charset);
+                changed = true;
+            } else if y_content >= 294 && y_content <= 328 && x >= left_text && x <= right_ctrl {
+                let btn_w = (inner_w - 18) / 4;
+                let modes = [CaseMode::Keep, CaseMode::Upper, CaseMode::Lower, CaseMode::Title];
+                for i in 0..4 {
+                    let bx = left_text + i * (btn_w + 6);
+                    if x >= bx && x <= bx + btn_w {
+                        state.config.toolkit_case_mode = modes[i as usize];
+                        changed = true;
+                        break;
+                    }
+                }
+            } else if y_content >= 354 && y_content <= 394 && x >= right_ctrl - 52 && x <= right_ctrl {
+                state.config.toolkit_strip_marks = !state.config.toolkit_strip_marks;
+                changed = true;
+            } else if y_content >= 434 && y_content <= 476 && x >= right_ctrl - 52 && x <= right_ctrl {
+                state.config.toolkit_shortcut_enabled = !state.config.toolkit_shortcut_enabled;
+                changed = true;
+            } else if y_content >= 516 && y_content <= 556 && x >= left_text && x <= right_ctrl {
+                drop(state);
+                let msg = match crate::hook::run_toolkit_clipboard_convert() {
+                    std::result::Result::Ok(s) => format!("✓ {}", s),
+                    Err(e) => format!("! {}", e),
+                };
+                *TOOLKIT_STATUS_TEXT.lock().unwrap() = msg;
+                unsafe {
+                    InvalidateRect(hwnd, null_mut(), 0);
+                }
+                return;
+            } else if y_content >= 566 && y_content <= 602 && x >= left_text && x <= right_ctrl {
+                let opts = state.config.toolkit_options();
+                drop(state);
+                let msg = convert_txt_file_via_dialog(hwnd, opts);
+                if let Some(m) = msg {
+                    *TOOLKIT_STATUS_TEXT.lock().unwrap() = m;
+                    unsafe {
+                        InvalidateRect(hwnd, null_mut(), 0);
+                    }
+                }
+                return;
             }
         }
 
@@ -3199,6 +3333,17 @@ unsafe fn render_page_elements(
             draw_gdip_text(graphics, font_desc, "Phiên bản, kiểm tra cập nhật và nhật ký", left_text + 52, 642 - sy + home_anim_y, ARGB_TEXT_MUTED, false);
             let arrow4_color = if hover_id == 13 { ARGB_TEXT_PRIMARY } else { ARGB_TEXT_MUTED };
             draw_vector_chevron_right(graphics, right_ctrl - 12, 639 - sy + home_anim_y, arrow4_color);
+
+            // 11. Menu item 7: Công cụ chuyển mã (y = 682..744, h = 62)
+            let menu7_bg = if hover_id == 17 { ARGB_CARD_HOVER } else { ARGB_CARD_BG };
+            gdiplus_draw_rounded_card(graphics, card_x, 682 - sy + home_anim_y, card_w, 62, 10, menu7_bg, ARGB_CARD_BORDER, 1.0);
+            gdiplus_draw_rounded_card(graphics, left_text, 693 - sy + home_anim_y, 40, 40, 20, ARGB_PILL_TRACK, ARGB_CARD_BORDER, 1.0);
+            draw_vector_swap_icon(graphics, left_text + 20, 713 - sy + home_anim_y, ARGB_TEXT_PRIMARY);
+
+            draw_gdip_text(graphics, font_bold, "Công cụ chuyển mã", left_text + 52, 692 - sy + home_anim_y, ARGB_TEXT_PRIMARY, false);
+            draw_gdip_text(graphics, font_desc, "Đổi bảng mã, HOA/thường, bỏ dấu (Ctrl+Shift+F6)", left_text + 52, 716 - sy + home_anim_y, ARGB_TEXT_MUTED, false);
+            let arrow7_color = if hover_id == 17 { ARGB_TEXT_PRIMARY } else { ARGB_TEXT_MUTED };
+            draw_vector_chevron_right(graphics, right_ctrl - 12, 713 - sy + home_anim_y, arrow7_color);
         } else {
             // Render Search Results with slide-in animation:
             let search_anim_p = SEARCH_ANIM_PROGRESS.load(Ordering::SeqCst) as f32 / 1000.0;
@@ -3834,6 +3979,113 @@ unsafe fn render_page_elements(
                     draw_gdip_text_centered(graphics, font_desc, "×", right_ctrl - 30, row_y + 6 - sy, 30, 30, with_alpha(ARGB_TEXT_MUTED));
                 }
             }
+        } else if page == 7 {
+            // === TRANG 7: CÔNG CỤ CHUYỂN MÃ (HOYUKEY TOOLKIT) ===
+            let inner_w = card_w - 40;
+            let seg_w = 276;
+            let seg_x = right_ctrl - seg_w;
+            let seg_item = seg_w / 3;
+            let charset_labels = ["Unicode", "TCVN3", "VNI-Win"];
+            let charsets = [Charset::Unicode, Charset::Tcvn3, Charset::VniWindows];
+
+            // Card 1: Bảng mã nguồn / đích + Đảo bảng mã (y = 86..238)
+            gdiplus_draw_rounded_card(graphics, card_x, 86 - sy, card_w, 152, 10, ARGB_CARD_BG, ARGB_CARD_BORDER, 1.0);
+
+            draw_gdip_text(graphics, font_bold, "Nguồn", left_text, 106 - sy, ARGB_TEXT_PRIMARY, false);
+            gdiplus_draw_rounded_card(graphics, seg_x, 98 - sy, seg_w, 36, 8, ARGB_PILL_TRACK, ARGB_CARD_BORDER, 1.0);
+            for i in 0..3 {
+                let bx = seg_x + (i as i32) * seg_item + 3;
+                let bw = seg_item - 6;
+                let active = config.toolkit_src_charset == charsets[i];
+                let bg = if active {
+                    ARGB_WHITE
+                } else if hover_id == 80 + i as i32 {
+                    ARGB_CARD_HOVER
+                } else {
+                    0x00000000
+                };
+                if active || hover_id == 80 + i as i32 {
+                    gdiplus_draw_rounded_card(graphics, bx, 101 - sy, bw, 30, 6, bg, 0, 0.0);
+                }
+                let col = if active { ARGB_TEXT_DARK } else { ARGB_TEXT_MUTED };
+                draw_gdip_text_centered(graphics, font_desc, charset_labels[i], bx, 101 - sy, bw, 30, col);
+            }
+
+            draw_gdip_text(graphics, font_bold, "Đích", left_text, 152 - sy, ARGB_TEXT_PRIMARY, false);
+            gdiplus_draw_rounded_card(graphics, seg_x, 144 - sy, seg_w, 36, 8, ARGB_PILL_TRACK, ARGB_CARD_BORDER, 1.0);
+            for i in 0..3 {
+                let bx = seg_x + (i as i32) * seg_item + 3;
+                let bw = seg_item - 6;
+                let active = config.toolkit_dst_charset == charsets[i];
+                let bg = if active {
+                    ARGB_WHITE
+                } else if hover_id == 83 + i as i32 {
+                    ARGB_CARD_HOVER
+                } else {
+                    0x00000000
+                };
+                if active || hover_id == 83 + i as i32 {
+                    gdiplus_draw_rounded_card(graphics, bx, 147 - sy, bw, 30, 6, bg, 0, 0.0);
+                }
+                let col = if active { ARGB_TEXT_DARK } else { ARGB_TEXT_MUTED };
+                draw_gdip_text_centered(graphics, font_desc, charset_labels[i], bx, 147 - sy, bw, 30, col);
+            }
+
+            let swap_bg = if hover_id == 86 { ARGB_CARD_HOVER } else { ARGB_PILL_TRACK };
+            gdiplus_draw_rounded_card(graphics, left_text, 192 - sy, inner_w, 34, 8, swap_bg, ARGB_CARD_BORDER, 1.0);
+            draw_gdip_text_centered(graphics, font_desc, "⇄  Đảo bảng mã (Nguồn ↔ Đích)", left_text, 192 - sy, inner_w, 34, ARGB_TEXT_PRIMARY);
+
+            // Card 2: Xử lý văn bản (y = 252..406)
+            gdiplus_draw_rounded_card(graphics, card_x, 252 - sy, card_w, 154, 10, ARGB_CARD_BG, ARGB_CARD_BORDER, 1.0);
+            draw_gdip_text(graphics, font_bold, "Chuyển kiểu chữ", left_text, 266 - sy, ARGB_TEXT_PRIMARY, false);
+            let mode_labels = ["Giữ nguyên", "CHỮ HOA", "chữ thường", "Đầu Từ"];
+            let modes = [CaseMode::Keep, CaseMode::Upper, CaseMode::Lower, CaseMode::Title];
+            let btn_w = (inner_w - 18) / 4;
+            for i in 0..4 {
+                let bx = left_text + (i as i32) * (btn_w + 6);
+                let active = config.toolkit_case_mode == modes[i];
+                let bg = if active {
+                    ARGB_WHITE
+                } else if hover_id == 87 + i as i32 {
+                    ARGB_CARD_HOVER
+                } else {
+                    ARGB_PILL_TRACK
+                };
+                let border = if active { ARGB_WHITE } else { ARGB_CARD_BORDER };
+                gdiplus_draw_rounded_card(graphics, bx, 294 - sy, btn_w, 34, 8, bg, border, 1.0);
+                let col = if active { ARGB_TEXT_DARK } else { ARGB_TEXT_MUTED };
+                draw_gdip_text_centered(graphics, font_desc, mode_labels[i], bx, 294 - sy, btn_w, 34, col);
+            }
+
+            gdiplus_draw_line(graphics, left_text, 342 - sy, right_ctrl, 342 - sy, ARGB_DIVIDER, 1.0);
+            draw_gdip_text(graphics, font_bold, "Loại bỏ dấu tiếng Việt", left_text, 352 - sy, ARGB_TEXT_PRIMARY, false);
+            draw_gdip_text(graphics, font_desc, "Tiếng Việt Đẹp → Tieng Viet Dep", left_text, 376 - sy, ARGB_TEXT_MUTED, false);
+            let strip_p = TOOLKIT_STRIP_PROGRESS.load(Ordering::SeqCst) as f32 / 1000.0;
+            draw_animated_switch(graphics, right_ctrl - 50, 360 - sy, strip_p);
+
+            // Card 3: Phím tắt nhanh Ctrl+Shift+F6 (y = 420..490)
+            gdiplus_draw_rounded_card(graphics, card_x, 420 - sy, card_w, 70, 10, ARGB_CARD_BG, ARGB_CARD_BORDER, 1.0);
+            draw_gdip_text(graphics, font_bold, "Phím tắt Ctrl + Shift + F6", left_text, 434 - sy, ARGB_TEXT_PRIMARY, false);
+            draw_gdip_text(graphics, font_desc, "Chuyển mã nhanh Clipboard ở mọi ứng dụng", left_text, 458 - sy, ARGB_TEXT_MUTED, false);
+            let sc_p = TOOLKIT_SHORTCUT_PROGRESS.load(Ordering::SeqCst) as f32 / 1000.0;
+            draw_animated_switch(graphics, right_ctrl - 50, 442 - sy, sc_p);
+
+            // Card 4: Thực hiện (y = 504..616)
+            gdiplus_draw_rounded_card(graphics, card_x, 504 - sy, card_w, 112, 10, ARGB_CARD_BG, ARGB_CARD_BORDER, 1.0);
+            let clip_bg = if hover_id == 93 { ARGB_WHITE_HOVER } else { ARGB_WHITE };
+            gdiplus_draw_rounded_card(graphics, left_text, 516 - sy, inner_w, 40, 8, clip_bg, ARGB_WHITE, 1.0);
+            draw_gdip_text_centered(graphics, font_btn, "Chuyển mã Clipboard ngay", left_text, 516 - sy, inner_w, 40, ARGB_TEXT_DARK);
+
+            let file_bg = if hover_id == 94 { ARGB_CARD_HOVER } else { ARGB_PILL_TRACK };
+            gdiplus_draw_rounded_card(graphics, left_text, 566 - sy, inner_w, 36, 8, file_bg, ARGB_CARD_BORDER, 1.0);
+            draw_gdip_text_centered(graphics, font_desc, "Chuyển mã file văn bản (.txt)...", left_text, 566 - sy, inner_w, 36, ARGB_TEXT_PRIMARY);
+
+            // Trạng thái phản hồi trực tiếp
+            let status_msg = TOOLKIT_STATUS_TEXT.lock().unwrap().clone();
+            if !status_msg.is_empty() {
+                let col = if status_msg.starts_with('✓') { 0xFF4ADE80 } else { ARGB_TEXT_MUTED };
+                draw_gdip_text_centered(graphics, font_desc, &status_msg, card_x, 624 - sy, card_w, 26, col);
+            }
         }
 
         // ========================================================
@@ -3852,6 +4104,7 @@ unsafe fn render_page_elements(
             4 => "HỖ TRỢ VIẾT",
             5 => "NÂNG CAO",
             6 => "GÕ TẮT",
+            7 => "CÔNG CỤ CHUYỂN MÃ",
             _ => "",
         };
         draw_gdip_text(graphics, font_sub_title, sub_title, card_x + 54, 23, ARGB_TEXT_PRIMARY, false);
@@ -4726,6 +4979,106 @@ unsafe fn apply_screen_blur(dc: windows_sys::Win32::Graphics::Gdi::HDC, w: i32, 
     SelectObject(s_dc, old_bm);
     DeleteObject(s_bm);
     DeleteDC(s_dc);
+}
+
+unsafe fn draw_vector_swap_icon(graphics: *mut GpGraphics, cx: i32, cy: i32, color_argb: u32) {
+    // Mũi tên phải ở trên (→)
+    gdiplus_draw_line(graphics, cx - 7, cy - 4, cx + 6, cy - 4, color_argb, 1.6);
+    gdiplus_draw_line(graphics, cx + 3, cy - 7, cx + 6, cy - 4, color_argb, 1.6);
+    gdiplus_draw_line(graphics, cx + 3, cy - 1, cx + 6, cy - 4, color_argb, 1.6);
+    // Mũi tên trái ở dưới (←)
+    gdiplus_draw_line(graphics, cx + 7, cy + 4, cx - 6, cy + 4, color_argb, 1.6);
+    gdiplus_draw_line(graphics, cx - 3, cy + 1, cx - 6, cy + 4, color_argb, 1.6);
+    gdiplus_draw_line(graphics, cx - 3, cy + 7, cx - 6, cy + 4, color_argb, 1.6);
+}
+
+#[repr(C)]
+#[allow(non_snake_case)]
+struct OpenFileNameW {
+    lStructSize: u32,
+    hwndOwner: HWND,
+    hInstance: HMODULE,
+    lpstrFilter: *const u16,
+    lpstrCustomFilter: *mut u16,
+    nMaxCustFilter: u32,
+    nFilterIndex: u32,
+    lpstrFile: *mut u16,
+    nMaxFile: u32,
+    lpstrFileTitle: *mut u16,
+    nMaxFileTitle: u32,
+    lpstrInitialDir: *const u16,
+    lpstrTitle: *const u16,
+    Flags: u32,
+    nFileOffset: u16,
+    nFileExtension: u16,
+    lpstrDefExt: *const u16,
+    lCustData: isize,
+    lpfnHook: *const std::ffi::c_void,
+    lpTemplateName: *const u16,
+    pvReserved: *mut std::ffi::c_void,
+    dwReserved: u32,
+    FlagsEx: u32,
+}
+
+#[link(name = "comdlg32")]
+extern "system" {
+    fn GetOpenFileNameW(lpofn: *mut OpenFileNameW) -> i32;
+}
+
+fn convert_txt_file_via_dialog(
+    hwnd: HWND,
+    opts: crate::config::ConvertOptions,
+) -> Option<String> {
+    let mut file_buf = vec![0u16; 4096];
+    let filter: Vec<u16> = "Tệp văn bản (*.txt)\0*.txt\0Tất cả tệp (*.*)\0*.*\0\0"
+        .encode_utf16()
+        .collect();
+    let title = to_wide("Chọn file văn bản cần chuyển mã");
+
+    let mut ofn: OpenFileNameW = unsafe { std::mem::zeroed() };
+    ofn.lStructSize = std::mem::size_of::<OpenFileNameW>() as u32;
+    ofn.hwndOwner = hwnd;
+    ofn.lpstrFilter = filter.as_ptr();
+    ofn.lpstrFile = file_buf.as_mut_ptr();
+    ofn.nMaxFile = file_buf.len() as u32;
+    ofn.lpstrTitle = title.as_ptr();
+    ofn.Flags = 0x00001000 | 0x00000800 | 0x00000008; // OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR
+
+    let ok = unsafe { GetOpenFileNameW(&mut ofn) };
+    if ok == 0 {
+        return None;
+    }
+
+    let end = file_buf.iter().position(|&c| c == 0).unwrap_or(file_buf.len());
+    let src_path = std::path::PathBuf::from(String::from_utf16_lossy(&file_buf[..end]));
+
+    let raw_bytes = match std::fs::read(&src_path) {
+        std::result::Result::Ok(b) => b,
+        Err(_) => return Some("! Không thể đọc file đã chọn.".to_string()),
+    };
+
+    let input_text = match std::str::from_utf8(&raw_bytes) {
+        std::result::Result::Ok(s) => s.to_string(),
+        Err(_) => raw_bytes.iter().map(|&b| b as char).collect(),
+    };
+
+    let converted = hoyukey_core::convert_text(&input_text, opts);
+
+    let stem = src_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("output");
+    let ext = src_path
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("txt");
+    let out_name = format!("{}_converted.{}", stem, ext);
+    let dst_path = src_path.with_file_name(&out_name);
+
+    match std::fs::write(&dst_path, converted.as_bytes()) {
+        std::result::Result::Ok(_) => Some(format!("✓ Đã lưu: {}", out_name)),
+        Err(_) => Some("! Không thể ghi file kết quả.".to_string()),
+    }
 }
 
 fn to_wide(s: &str) -> Vec<u16> {

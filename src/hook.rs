@@ -535,12 +535,35 @@ unsafe fn low_level_keyboard_proc_inner(
         }
     }
 
-    // 5. Náº¿u Ä‘ang giá»¯ Ctrl, Alt hoáº·c Windows -> phÃ­m táº¯t app khÃ¡c (Ctrl+C, Ctrl+A, Alt+Tab...),
-    // xÃ³a buffer tá»« hiá»‡n táº¡i vÃ  cho phÃ­m Ä‘i qua tá»± nhiÃªn
+    // 5. Nếu đang giữ Ctrl, Alt hoặc Windows -> phím tắt app khác (Ctrl+C, Ctrl+A, Alt+Tab...),
+    // xóa buffer từ hiện tại và cho phím đi qua tự nhiên
     let ctrl_pressed = (GetKeyState(VK_CONTROL as i32) as u16 & 0x8000) != 0;
+    let shift_pressed = (GetKeyState(VK_SHIFT as i32) as u16 & 0x8000) != 0;
     let alt_pressed = (GetKeyState(VK_MENU as i32) as u16 & 0x8000) != 0;
     let win_pressed = (GetKeyState(VK_LWIN as i32) as u16 & 0x8000) != 0
         || (GetKeyState(VK_RWIN as i32) as u16 & 0x8000) != 0;
+
+    // Phím tắt chuyển mã nhanh Clipboard: Ctrl + Shift + F6 (VK_F6 = 0x75)
+    if is_down && vk == 0x75 && ctrl_pressed && shift_pressed && !alt_pressed && !win_pressed {
+        let enabled = GLOBAL_STATE.lock().unwrap().config.toolkit_shortcut_enabled;
+        if enabled {
+            OTHER_KEY_OR_MOUSE_PRESSED.store(true, Ordering::SeqCst);
+            CTRL_SHIFT_READY.store(false, Ordering::SeqCst);
+            reset_engine();
+            BLOCKED_VK[vk_idx].store(true, Ordering::SeqCst);
+            std::thread::spawn(|| {
+                match run_toolkit_clipboard_convert() {
+                    Ok(summary) => {
+                        crate::show_notification("HoyuKey Toolkit", &summary);
+                    }
+                    Err(err) => {
+                        crate::show_notification("HoyuKey Toolkit", err);
+                    }
+                }
+            });
+            return 1;
+        }
+    }
 
     if ctrl_pressed || alt_pressed || win_pressed {
         reset_engine();
@@ -1196,6 +1219,44 @@ extern "system" {
     fn GlobalAlloc(uFlags: u32, dwBytes: usize) -> *mut std::ffi::c_void;
     fn GlobalLock(hMem: *mut std::ffi::c_void) -> *mut std::ffi::c_void;
     fn GlobalUnlock(hMem: *mut std::ffi::c_void) -> i32;
+}
+
+pub fn run_toolkit_clipboard_convert() -> Result<String, &'static str> {
+    let text = unsafe { get_clipboard_text() }.ok_or("Clipboard không có văn bản!")?;
+    if text.is_empty() {
+        return Err("Clipboard đang trống!");
+    }
+    let opts = GLOBAL_STATE.lock().unwrap().config.toolkit_options();
+    let converted = hoyukey_core::convert_text(&text, opts);
+    if !unsafe { set_clipboard_text(&converted) } {
+        return Err("Không thể ghi kết quả vào Clipboard!");
+    }
+    let src = match opts.src_charset {
+        crate::config::Charset::Unicode => "Unicode",
+        crate::config::Charset::Tcvn3 => "TCVN3",
+        crate::config::Charset::VniWindows => "VNI",
+    };
+    let dst = match opts.dst_charset {
+        crate::config::Charset::Unicode => "Unicode",
+        crate::config::Charset::Tcvn3 => "TCVN3",
+        crate::config::Charset::VniWindows => "VNI",
+    };
+    let mut extras = Vec::new();
+    match opts.case_mode {
+        crate::config::CaseMode::Upper => extras.push("HOA"),
+        crate::config::CaseMode::Lower => extras.push("thường"),
+        crate::config::CaseMode::Title => extras.push("Đầu Từ"),
+        crate::config::CaseMode::Keep => {}
+    }
+    if opts.strip_diacritics {
+        extras.push("bỏ dấu");
+    }
+    let detail = if extras.is_empty() {
+        format!("{} → {}", src, dst)
+    } else {
+        format!("{} → {} · {}", src, dst, extras.join(", "))
+    };
+    Ok(format!("Đã chuyển mã Clipboard ({})!", detail))
 }
 
 pub(crate) unsafe fn get_clipboard_text() -> Option<String> {

@@ -26,6 +26,7 @@ pub const IDM_TELEX: usize = 1002;
 pub const IDM_VNI: usize = 1003;
 pub const IDM_MODERN_TONE: usize = 1004;
 pub const IDM_AUTO_RESTORE: usize = 1005;
+pub const IDM_TOOLKIT: usize = 1007;
 pub const IDM_CONTROL_PANEL: usize = 1008;
 pub const IDM_EXIT: usize = 1009;
 
@@ -146,6 +147,8 @@ impl TrayManager {
             // 1. Mở Dashboard (In đậm - Default Action)
             append_menu(menu, MF_STRING, IDM_CONTROL_PANEL, "Mở Dashboard");
             SetMenuDefaultItem(menu, IDM_CONTROL_PANEL as u32, 0);
+
+            append_menu(menu, MF_STRING, IDM_TOOLKIT, "Công cụ chuyển mã");
 
             append_separator(menu);
 

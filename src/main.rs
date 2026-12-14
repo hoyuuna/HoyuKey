@@ -26,7 +26,7 @@ use crate::config::{Config, InputMethod};
 use crate::engine::Engine;
 use crate::tray::{
     TrayManager, IDM_AUTO_RESTORE, IDM_CONTROL_PANEL, IDM_EXIT, IDM_MODERN_TONE, IDM_TELEX,
-    IDM_TOGGLE_MODE, IDM_VNI, WM_APP_SHOW_SETTINGS, WM_APP_TRAY, WM_APP_UPDATE_TRAY,
+    IDM_TOGGLE_MODE, IDM_TOOLKIT, IDM_VNI, WM_APP_SHOW_SETTINGS, WM_APP_TRAY, WM_APP_UPDATE_TRAY,
 };
 use crate::ui::show_settings_window;
 
@@ -335,6 +335,10 @@ fn handle_tray_command(cmd_id: usize) {
         IDM_AUTO_RESTORE => {
             state.config.auto_restore = !state.config.auto_restore;
             state.config.save();
+        }
+        IDM_TOOLKIT => {
+            drop(state);
+            crate::ui::show_settings_page(7);
         }
         IDM_CONTROL_PANEL => {
             drop(state);

@@ -1,4 +1,5 @@
 pub use hoyukey_core::config::{Charset, InputMethod, MacroEntry, TypingConfig};
+pub use hoyukey_core::{CaseMode, ConvertOptions};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SwitchKey {
@@ -42,6 +43,16 @@ pub struct Config {
     pub auto_check_updates: bool,
     /// Chế độ nerd: ghi log crash và hiện popup ở lần mở tiếp theo
     pub nerd_mode: bool,
+    /// Công cụ chuyển mã (Toolkit): bảng mã nguồn
+    pub toolkit_src_charset: Charset,
+    /// Công cụ chuyển mã (Toolkit): bảng mã đích
+    pub toolkit_dst_charset: Charset,
+    /// Công cụ chuyển mã (Toolkit): chuyển HOA / thường / Đầu Từ
+    pub toolkit_case_mode: CaseMode,
+    /// Công cụ chuyển mã (Toolkit): loại bỏ dấu tiếng Việt
+    pub toolkit_strip_marks: bool,
+    /// Bật phím tắt nhanh Ctrl+Shift+F6 để chuyển mã Clipboard
+    pub toolkit_shortcut_enabled: bool,
 }
 
 impl std::ops::Deref for Config {
@@ -77,11 +88,25 @@ impl Default for Config {
             update_prerelease: false,
             auto_check_updates: true,
             nerd_mode: false,
+            toolkit_src_charset: Charset::Unicode,
+            toolkit_dst_charset: Charset::Unicode,
+            toolkit_case_mode: CaseMode::Keep,
+            toolkit_strip_marks: false,
+            toolkit_shortcut_enabled: true,
         }
     }
 }
 
 impl Config {
+    pub fn toolkit_options(&self) -> ConvertOptions {
+        ConvertOptions {
+            src_charset: self.toolkit_src_charset,
+            dst_charset: self.toolkit_dst_charset,
+            case_mode: self.toolkit_case_mode,
+            strip_diacritics: self.toolkit_strip_marks,
+        }
+    }
+
     /// Thư mục chứa file thực thi (.exe)
     pub fn exe_dir() -> Option<std::path::PathBuf> {
         std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.to_path_buf()))
@@ -213,7 +238,7 @@ impl Config {
         let escaped_browser_apps = self.browser_apps.replace('\\', "\\\\").replace('"', "\\\"");
         let escaped_pause_apps = self.pause_shortcut_apps.replace('\\', "\\\\").replace('"', "\\\"");
         format!(
-            "{{\n  \"enabled\": {},\n  \"input_method\": \"{}\",\n  \"charset\": \"{}\",\n  \"modern_tone\": {},\n  \"switch_key\": \"{}\",\n  \"switch_key_enabled\": {},\n  \"pause_shortcut\": {},\n  \"pause_shortcut_apps\": \"{}\",\n  \"auto_restore\": {},\n  \"free_marking\": {},\n  \"smart_english\": {},\n  \"modify_tone_in_word\": {},\n  \"simple_telex\": {},\n  \"dynamic_caret\": {},\n  \"start_with_windows\": {},\n  \"auto_caps_line\": {},\n  \"auto_caps_sentence\": {},\n  \"auto_period_enter\": {},\n  \"macro_enabled\": {},\n  \"browser_compatibility\": {},\n  \"browser_apps\": \"{}\",\n  \"remember_app_state\": {},\n  \"limit_ram\": {},\n  \"max_ram_mb\": {},\n  \"notify_on_startup\": {},\n  \"notify_on_toggle\": {},\n  \"update_prerelease\": {},\n  \"auto_check_updates\": {},\n  \"nerd_mode\": {}\n}}\n",
+            "{{\n  \"enabled\": {},\n  \"input_method\": \"{}\",\n  \"charset\": \"{}\",\n  \"modern_tone\": {},\n  \"switch_key\": \"{}\",\n  \"switch_key_enabled\": {},\n  \"pause_shortcut\": {},\n  \"pause_shortcut_apps\": \"{}\",\n  \"auto_restore\": {},\n  \"free_marking\": {},\n  \"smart_english\": {},\n  \"modify_tone_in_word\": {},\n  \"simple_telex\": {},\n  \"dynamic_caret\": {},\n  \"start_with_windows\": {},\n  \"auto_caps_line\": {},\n  \"auto_caps_sentence\": {},\n  \"auto_period_enter\": {},\n  \"macro_enabled\": {},\n  \"browser_compatibility\": {},\n  \"browser_apps\": \"{}\",\n  \"remember_app_state\": {},\n  \"limit_ram\": {},\n  \"max_ram_mb\": {},\n  \"notify_on_startup\": {},\n  \"notify_on_toggle\": {},\n  \"update_prerelease\": {},\n  \"auto_check_updates\": {},\n  \"nerd_mode\": {},\n  \"toolkit_src_charset\": \"{}\",\n  \"toolkit_dst_charset\": \"{}\",\n  \"toolkit_case_mode\": \"{}\",\n  \"toolkit_strip_marks\": {},\n  \"toolkit_shortcut_enabled\": {}\n}}\n",
             self.enabled,
             match self.input_method {
                 InputMethod::Telex => "Telex",
@@ -253,6 +278,16 @@ impl Config {
             self.update_prerelease,
             self.auto_check_updates,
             self.nerd_mode,
+            charset_to_str(self.toolkit_src_charset),
+            charset_to_str(self.toolkit_dst_charset),
+            match self.toolkit_case_mode {
+                CaseMode::Keep => "Keep",
+                CaseMode::Upper => "Upper",
+                CaseMode::Lower => "Lower",
+                CaseMode::Title => "Title",
+            },
+            self.toolkit_strip_marks,
+            self.toolkit_shortcut_enabled,
         )
     }
 
@@ -312,10 +347,43 @@ impl Config {
                 "update_prerelease" => self.update_prerelease = val == "true",
                 "auto_check_updates" => self.auto_check_updates = val == "true",
                 "nerd_mode" => self.nerd_mode = val == "true",
+                "toolkit_src_charset" => self.toolkit_src_charset = parse_charset(&val),
+                "toolkit_dst_charset" => self.toolkit_dst_charset = parse_charset(&val),
+                "toolkit_case_mode" => {
+                    self.toolkit_case_mode = if val.eq_ignore_ascii_case("upper") {
+                        CaseMode::Upper
+                    } else if val.eq_ignore_ascii_case("lower") {
+                        CaseMode::Lower
+                    } else if val.eq_ignore_ascii_case("title") {
+                        CaseMode::Title
+                    } else {
+                        CaseMode::Keep
+                    };
+                }
+                "toolkit_strip_marks" => self.toolkit_strip_marks = val == "true",
+                "toolkit_shortcut_enabled" => self.toolkit_shortcut_enabled = val == "true",
                 // Tương thích ngược: Bỏ qua các trường lạ/chưa hỗ trợ mà không làm hỏng cấu hình
                 _ => {}
             }
         }
+    }
+}
+
+fn charset_to_str(c: Charset) -> &'static str {
+    match c {
+        Charset::Unicode => "Unicode",
+        Charset::Tcvn3 => "TCVN3",
+        Charset::VniWindows => "VNI",
+    }
+}
+
+fn parse_charset(val: &str) -> Charset {
+    if val.eq_ignore_ascii_case("tcvn3") || val.eq_ignore_ascii_case("abc") {
+        Charset::Tcvn3
+    } else if val.eq_ignore_ascii_case("vni") || val.eq_ignore_ascii_case("vni-windows") {
+        Charset::VniWindows
+    } else {
+        Charset::Unicode
     }
 }
 
