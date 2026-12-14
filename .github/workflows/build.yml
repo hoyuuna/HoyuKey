@@ -48,12 +48,12 @@ jobs:
           - arch: x86
             msvc_arch: x86
             target: i686-pc-windows-msvc
-            asset_name: HoyuKey-x86.exe
+            asset_name: HoyuKey_x86.exe
             can_run_tests: true
           - arch: arm64
             msvc_arch: x64_arm64
             target: aarch64-pc-windows-msvc
-            asset_name: HoyuKey-arm64.exe
+            asset_name: HoyuKey_arm64.exe
             can_run_tests: false
     steps:
       - name: Checkout repository
@@ -134,8 +134,8 @@ jobs:
             | File | Nền tảng | Mô tả |
             | :--- | :--- | :--- |
             | `HoyuKey.exe` | Windows x64 (64-bit) | Chạy trực tiếp |
-            | `HoyuKey-x86.exe` | Windows x86 (32-bit) | Chạy trực tiếp |
-            | `HoyuKey-arm64.exe` | Windows ARM64 | Chạy trực tiếp |
+            | `HoyuKey_x86.exe` | Windows x86 (32-bit) | Chạy trực tiếp |
+            | `HoyuKey_arm64.exe` | Windows ARM64 | Chạy trực tiếp |
 
             ---
             ### Hướng dẫn cài đặt trên Windows:
@@ -150,5 +150,5 @@ jobs:
           draft: false
           files: |
             release-assets/HoyuKey.exe
-            release-assets/HoyuKey-x86.exe
-            release-assets/HoyuKey-arm64.exe
+            release-assets/HoyuKey_x86.exe
+            release-assets/HoyuKey_arm64.exe

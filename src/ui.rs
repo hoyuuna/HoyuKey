@@ -1827,21 +1827,21 @@ fn get_hovered_item(x: i32, y: i32, client_w: i32, page: u8) -> i32 {
             if x >= card_x && x <= card_right && y_content >= 386 && y_content <= 448 {
                 return 16;
             }
-            // Menu item 4: Nâng cao: y = 460..522
+            // Menu item 4: Công cụ chuyển mã: y = 460..522
             if x >= card_x && x <= card_right && y_content >= 460 && y_content <= 522 {
+                return 17;
+            }
+            // Menu item 5: Nâng cao: y = 534..596
+            if x >= card_x && x <= card_right && y_content >= 534 && y_content <= 596 {
                 return 15;
             }
-            // Menu item 5: Cài đặt HoyuKey: y = 534..596
-            if x >= card_x && x <= card_right && y_content >= 534 && y_content <= 596 {
+            // Menu item 6: Cài đặt HoyuKey: y = 608..670
+            if x >= card_x && x <= card_right && y_content >= 608 && y_content <= 670 {
                 return 12;
             }
-            // Menu item 6: Giới thiệu: y = 608..670
-            if x >= card_x && x <= card_right && y_content >= 608 && y_content <= 670 {
-                return 13;
-            }
-            // Menu item 7: Công cụ chuyển mã: y = 682..744
+            // Menu item 7: Giới thiệu: y = 682..744
             if x >= card_x && x <= card_right && y_content >= 682 && y_content <= 744 {
-                return 17;
+                return 13;
             }
         } else {
             let query = {
@@ -2267,22 +2267,22 @@ fn handle_mouse_click(hwnd: HWND, x: i32, y: i32, client_w: i32) {
             }
 
             if x >= card_x && x <= card_right && y_content >= 460 && y_content <= 522 {
-                start_page_transition(hwnd, 5, 1);
+                start_page_transition(hwnd, 7, 1);
                 return;
             }
 
             if x >= card_x && x <= card_right && y_content >= 534 && y_content <= 596 {
-                start_page_transition(hwnd, 2, 1);
+                start_page_transition(hwnd, 5, 1);
                 return;
             }
 
             if x >= card_x && x <= card_right && y_content >= 608 && y_content <= 670 {
-                start_page_transition(hwnd, 3, 1);
+                start_page_transition(hwnd, 2, 1);
                 return;
             }
 
             if x >= card_x && x <= card_right && y_content >= 682 && y_content <= 744 {
-                start_page_transition(hwnd, 7, 1);
+                start_page_transition(hwnd, 3, 1);
                 return;
             }
         } else {
@@ -3301,49 +3301,49 @@ unsafe fn render_page_elements(
             let arrow5_color = if hover_id == 16 { ARGB_TEXT_PRIMARY } else { ARGB_TEXT_MUTED };
             draw_vector_chevron_right(graphics, right_ctrl - 12, 417 - sy + home_anim_y, arrow5_color);
 
-            // 8. Menu item 4: Nâng cao (y = 460..522, h = 62)
-            let menu_adv_bg = if hover_id == 15 { ARGB_CARD_HOVER } else { ARGB_CARD_BG };
-            gdiplus_draw_rounded_card(graphics, card_x, 460 - sy + home_anim_y, card_w, 62, 10, menu_adv_bg, ARGB_CARD_BORDER, 1.0);
-            gdiplus_draw_rounded_card(graphics, left_text, 471 - sy + home_anim_y, 40, 40, 20, ARGB_PILL_TRACK, ARGB_CARD_BORDER, 1.0);
-            draw_vector_gear_icon(graphics, left_text + 20, 491 - sy + home_anim_y, ARGB_TEXT_PRIMARY);
-
-            draw_gdip_text(graphics, font_bold, "Nâng cao", left_text + 52, 470 - sy + home_anim_y, ARGB_TEXT_PRIMARY, false);
-            draw_gdip_text(graphics, font_desc, "Tương thích trình duyệt và các ứng dụng", left_text + 52, 494 - sy + home_anim_y, ARGB_TEXT_MUTED, false);
-            let arrow_adv_color = if hover_id == 15 { ARGB_TEXT_PRIMARY } else { ARGB_TEXT_MUTED };
-            draw_vector_chevron_right(graphics, right_ctrl - 12, 491 - sy + home_anim_y, arrow_adv_color);
-
-            // 9. Menu item 5: Cài đặt HoyuKey (y = 534..596, h = 62)
-            let menu3_bg = if hover_id == 12 { ARGB_CARD_HOVER } else { ARGB_CARD_BG };
-            gdiplus_draw_rounded_card(graphics, card_x, 534 - sy + home_anim_y, card_w, 62, 10, menu3_bg, ARGB_CARD_BORDER, 1.0);
-            gdiplus_draw_rounded_card(graphics, left_text, 545 - sy + home_anim_y, 40, 40, 20, ARGB_PILL_TRACK, ARGB_CARD_BORDER, 1.0);
-            draw_vector_sliders_icon(graphics, left_text + 20, 565 - sy + home_anim_y, ARGB_TEXT_PRIMARY);
-
-            draw_gdip_text(graphics, font_bold, "Cài đặt HoyuKey", left_text + 52, 544 - sy + home_anim_y, ARGB_TEXT_PRIMARY, false);
-            draw_gdip_text(graphics, font_desc, "Phím tắt chuyển đổi, khởi động cùng máy", left_text + 52, 568 - sy + home_anim_y, ARGB_TEXT_MUTED, false);
-            let arrow3_color = if hover_id == 12 { ARGB_TEXT_PRIMARY } else { ARGB_TEXT_MUTED };
-            draw_vector_chevron_right(graphics, right_ctrl - 12, 565 - sy + home_anim_y, arrow3_color);
-
-            // 10. Menu item 6: Giới thiệu (y = 608..670, h = 62)
-            let menu4_bg = if hover_id == 13 { ARGB_CARD_HOVER } else { ARGB_CARD_BG };
-            gdiplus_draw_rounded_card(graphics, card_x, 608 - sy + home_anim_y, card_w, 62, 10, menu4_bg, ARGB_CARD_BORDER, 1.0);
-            gdiplus_draw_rounded_card(graphics, left_text, 619 - sy + home_anim_y, 40, 40, 20, ARGB_PILL_TRACK, ARGB_CARD_BORDER, 1.0);
-            draw_vector_info_icon(graphics, left_text + 20, 639 - sy + home_anim_y, ARGB_TEXT_PRIMARY);
-
-            draw_gdip_text(graphics, font_bold, "Giới thiệu", left_text + 52, 618 - sy + home_anim_y, ARGB_TEXT_PRIMARY, false);
-            draw_gdip_text(graphics, font_desc, "Phiên bản, kiểm tra cập nhật và nhật ký", left_text + 52, 642 - sy + home_anim_y, ARGB_TEXT_MUTED, false);
-            let arrow4_color = if hover_id == 13 { ARGB_TEXT_PRIMARY } else { ARGB_TEXT_MUTED };
-            draw_vector_chevron_right(graphics, right_ctrl - 12, 639 - sy + home_anim_y, arrow4_color);
-
-            // 11. Menu item 7: Công cụ chuyển mã (y = 682..744, h = 62)
+            // 8. Menu item 4: Công cụ chuyển mã (y = 460..522, h = 62)
             let menu7_bg = if hover_id == 17 { ARGB_CARD_HOVER } else { ARGB_CARD_BG };
-            gdiplus_draw_rounded_card(graphics, card_x, 682 - sy + home_anim_y, card_w, 62, 10, menu7_bg, ARGB_CARD_BORDER, 1.0);
-            gdiplus_draw_rounded_card(graphics, left_text, 693 - sy + home_anim_y, 40, 40, 20, ARGB_PILL_TRACK, ARGB_CARD_BORDER, 1.0);
-            draw_vector_swap_icon(graphics, left_text + 20, 713 - sy + home_anim_y, ARGB_TEXT_PRIMARY);
+            gdiplus_draw_rounded_card(graphics, card_x, 460 - sy + home_anim_y, card_w, 62, 10, menu7_bg, ARGB_CARD_BORDER, 1.0);
+            gdiplus_draw_rounded_card(graphics, left_text, 471 - sy + home_anim_y, 40, 40, 20, ARGB_PILL_TRACK, ARGB_CARD_BORDER, 1.0);
+            draw_vector_swap_icon(graphics, left_text + 20, 491 - sy + home_anim_y, ARGB_TEXT_PRIMARY);
 
-            draw_gdip_text(graphics, font_bold, "Công cụ chuyển mã", left_text + 52, 692 - sy + home_anim_y, ARGB_TEXT_PRIMARY, false);
-            draw_gdip_text(graphics, font_desc, "Đổi bảng mã, HOA/thường, bỏ dấu (Ctrl+Shift+F6)", left_text + 52, 716 - sy + home_anim_y, ARGB_TEXT_MUTED, false);
+            draw_gdip_text(graphics, font_bold, "Công cụ chuyển mã", left_text + 52, 470 - sy + home_anim_y, ARGB_TEXT_PRIMARY, false);
+            draw_gdip_text(graphics, font_desc, "Đổi bảng mã, HOA/thường, bỏ dấu (Ctrl+Shift+F6)", left_text + 52, 494 - sy + home_anim_y, ARGB_TEXT_MUTED, false);
             let arrow7_color = if hover_id == 17 { ARGB_TEXT_PRIMARY } else { ARGB_TEXT_MUTED };
-            draw_vector_chevron_right(graphics, right_ctrl - 12, 713 - sy + home_anim_y, arrow7_color);
+            draw_vector_chevron_right(graphics, right_ctrl - 12, 491 - sy + home_anim_y, arrow7_color);
+
+            // 9. Menu item 5: Nâng cao (y = 534..596, h = 62)
+            let menu_adv_bg = if hover_id == 15 { ARGB_CARD_HOVER } else { ARGB_CARD_BG };
+            gdiplus_draw_rounded_card(graphics, card_x, 534 - sy + home_anim_y, card_w, 62, 10, menu_adv_bg, ARGB_CARD_BORDER, 1.0);
+            gdiplus_draw_rounded_card(graphics, left_text, 545 - sy + home_anim_y, 40, 40, 20, ARGB_PILL_TRACK, ARGB_CARD_BORDER, 1.0);
+            draw_vector_gear_icon(graphics, left_text + 20, 565 - sy + home_anim_y, ARGB_TEXT_PRIMARY);
+
+            draw_gdip_text(graphics, font_bold, "Nâng cao", left_text + 52, 544 - sy + home_anim_y, ARGB_TEXT_PRIMARY, false);
+            draw_gdip_text(graphics, font_desc, "Tương thích trình duyệt và các ứng dụng", left_text + 52, 568 - sy + home_anim_y, ARGB_TEXT_MUTED, false);
+            let arrow_adv_color = if hover_id == 15 { ARGB_TEXT_PRIMARY } else { ARGB_TEXT_MUTED };
+            draw_vector_chevron_right(graphics, right_ctrl - 12, 565 - sy + home_anim_y, arrow_adv_color);
+
+            // 10. Menu item 6: Cài đặt HoyuKey (y = 608..670, h = 62)
+            let menu3_bg = if hover_id == 12 { ARGB_CARD_HOVER } else { ARGB_CARD_BG };
+            gdiplus_draw_rounded_card(graphics, card_x, 608 - sy + home_anim_y, card_w, 62, 10, menu3_bg, ARGB_CARD_BORDER, 1.0);
+            gdiplus_draw_rounded_card(graphics, left_text, 619 - sy + home_anim_y, 40, 40, 20, ARGB_PILL_TRACK, ARGB_CARD_BORDER, 1.0);
+            draw_vector_sliders_icon(graphics, left_text + 20, 639 - sy + home_anim_y, ARGB_TEXT_PRIMARY);
+
+            draw_gdip_text(graphics, font_bold, "Cài đặt HoyuKey", left_text + 52, 618 - sy + home_anim_y, ARGB_TEXT_PRIMARY, false);
+            draw_gdip_text(graphics, font_desc, "Phím tắt chuyển đổi, khởi động cùng máy", left_text + 52, 642 - sy + home_anim_y, ARGB_TEXT_MUTED, false);
+            let arrow3_color = if hover_id == 12 { ARGB_TEXT_PRIMARY } else { ARGB_TEXT_MUTED };
+            draw_vector_chevron_right(graphics, right_ctrl - 12, 639 - sy + home_anim_y, arrow3_color);
+
+            // 11. Menu item 7: Giới thiệu (y = 682..744, h = 62)
+            let menu4_bg = if hover_id == 13 { ARGB_CARD_HOVER } else { ARGB_CARD_BG };
+            gdiplus_draw_rounded_card(graphics, card_x, 682 - sy + home_anim_y, card_w, 62, 10, menu4_bg, ARGB_CARD_BORDER, 1.0);
+            gdiplus_draw_rounded_card(graphics, left_text, 693 - sy + home_anim_y, 40, 40, 20, ARGB_PILL_TRACK, ARGB_CARD_BORDER, 1.0);
+            draw_vector_info_icon(graphics, left_text + 20, 713 - sy + home_anim_y, ARGB_TEXT_PRIMARY);
+
+            draw_gdip_text(graphics, font_bold, "Giới thiệu", left_text + 52, 692 - sy + home_anim_y, ARGB_TEXT_PRIMARY, false);
+            draw_gdip_text(graphics, font_desc, "Phiên bản, kiểm tra cập nhật và nhật ký", left_text + 52, 716 - sy + home_anim_y, ARGB_TEXT_MUTED, false);
+            let arrow4_color = if hover_id == 13 { ARGB_TEXT_PRIMARY } else { ARGB_TEXT_MUTED };
+            draw_vector_chevron_right(graphics, right_ctrl - 12, 713 - sy + home_anim_y, arrow4_color);
         } else {
             // Render Search Results with slide-in animation:
             let search_anim_p = SEARCH_ANIM_PROGRESS.load(Ordering::SeqCst) as f32 / 1000.0;

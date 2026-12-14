@@ -14,11 +14,11 @@ pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const RELEASE_ASSET_NAME: &str = {
     #[cfg(target_arch = "x86")]
     {
-        "HoyuKey-x86.exe"
+        "HoyuKey_x86.exe"
     }
     #[cfg(target_arch = "aarch64")]
     {
-        "HoyuKey-arm64.exe"
+        "HoyuKey_arm64.exe"
     }
     #[cfg(not(any(target_arch = "x86", target_arch = "aarch64")))]
     {
@@ -696,8 +696,8 @@ mod tests {
                 "body": "HoyuKey v1.0.0\nPhiên bản tự động",
                 "assets": [
                     { "browser_download_url": "https://github.com/hoyuuna/HoyuKey/releases/download/v1.0.0/HoyuKey.exe" },
-                    { "browser_download_url": "https://github.com/hoyuuna/HoyuKey/releases/download/v1.0.0/HoyuKey-x86.exe" },
-                    { "browser_download_url": "https://github.com/hoyuuna/HoyuKey/releases/download/v1.0.0/HoyuKey-arm64.exe" }
+                    { "browser_download_url": "https://github.com/hoyuuna/HoyuKey/releases/download/v1.0.0/HoyuKey_x86.exe" },
+                    { "browser_download_url": "https://github.com/hoyuuna/HoyuKey/releases/download/v1.0.0/HoyuKey_arm64.exe" }
                 ]
             },
             {
@@ -706,8 +706,8 @@ mod tests {
                 "body": "Bản chính thức v0.9.0",
                 "assets": [
                     { "browser_download_url": "https://github.com/hoyuuna/HoyuKey/releases/download/v0.9.0/HoyuKey.exe" },
-                    { "browser_download_url": "https://github.com/hoyuuna/HoyuKey/releases/download/v0.9.0/HoyuKey-x86.exe" },
-                    { "browser_download_url": "https://github.com/hoyuuna/HoyuKey/releases/download/v0.9.0/HoyuKey-arm64.exe" }
+                    { "browser_download_url": "https://github.com/hoyuuna/HoyuKey/releases/download/v0.9.0/HoyuKey_x86.exe" },
+                    { "browser_download_url": "https://github.com/hoyuuna/HoyuKey/releases/download/v0.9.0/HoyuKey_arm64.exe" }
                 ]
             }
         ]"#;
