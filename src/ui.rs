@@ -82,7 +82,6 @@ static MACRO_LIST_HEIGHT_ANIM: AtomicU32 = AtomicU32::new(48);
 static CARET_BLINK_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 static REMEMBER_APP_PROGRESS: AtomicU32 = AtomicU32::new(0);
 static NERD_MODE_PROGRESS: AtomicU32 = AtomicU32::new(0);
-static TOOLKIT_STRIP_PROGRESS: AtomicU32 = AtomicU32::new(0);
 static TOOLKIT_SHORTCUT_PROGRESS: AtomicU32 = AtomicU32::new(1000);
 static TOOLKIT_STATUS_TEXT: Mutex<String> = Mutex::new(String::new());
 static CRASH_LOG_TEXT: Mutex<String> = Mutex::new(String::new());
@@ -873,7 +872,6 @@ pub fn show_settings_window() {
         BROWSER_INPUT_FOCUSED.store(false, Ordering::SeqCst);
         REMEMBER_APP_PROGRESS.store(if state.config.remember_app_state { 1000 } else { 0 }, Ordering::SeqCst);
         NERD_MODE_PROGRESS.store(if state.config.nerd_mode { 1000 } else { 0 }, Ordering::SeqCst);
-        TOOLKIT_STRIP_PROGRESS.store(if state.config.toolkit_strip_marks { 1000 } else { 0 }, Ordering::SeqCst);
         TOOLKIT_SHORTCUT_PROGRESS.store(if state.config.toolkit_shortcut_enabled { 1000 } else { 0 }, Ordering::SeqCst);
         RAM_LIMIT_PROGRESS.store(if state.config.limit_ram { 1000 } else { 0 }, Ordering::SeqCst);
         RAM_LIMIT_ANIM.store(if state.config.limit_ram { 1000 } else { 0 }, Ordering::SeqCst);
@@ -1076,7 +1074,6 @@ unsafe extern "system" fn settings_wnd_proc(
                 advance_anim(if config.browser_compatibility { 1000 } else { 0 }, &BROWSER_INPUT_ANIM);
                 advance_anim(if config.remember_app_state { 1000 } else { 0 }, &REMEMBER_APP_PROGRESS);
                 advance_anim(if config.nerd_mode { 1000 } else { 0 }, &NERD_MODE_PROGRESS);
-                advance_anim(if config.toolkit_strip_marks { 1000 } else { 0 }, &TOOLKIT_STRIP_PROGRESS);
                 advance_anim(if config.toolkit_shortcut_enabled { 1000 } else { 0 }, &TOOLKIT_SHORTCUT_PROGRESS);
                 advance_anim(if config.limit_ram { 1000 } else { 0 }, &RAM_LIMIT_PROGRESS);
                 advance_anim(if config.limit_ram { 1000 } else { 0 }, &RAM_LIMIT_ANIM);
@@ -1728,7 +1725,7 @@ fn get_max_scroll_for_page(page: u8) -> i32 {
             let total_bottom = 354 + list_h + 24;
             (total_bottom - 570).max(0)
         }
-        7 => 94,
+        7 => 16,
         _ => 0,
     }
 }
@@ -2097,8 +2094,8 @@ fn get_hovered_item(x: i32, y: i32, client_w: i32, page: u8) -> i32 {
             if y_content >= 192 && y_content <= 226 && x >= left_text && x <= right_ctrl {
                 return 86;
             }
-            // Card 2: Chuyển chữ 4 nút (y = 294..328)
-            if y_content >= 294 && y_content <= 328 && x >= left_text && x <= right_ctrl {
+            // Card 2: Tùy chọn xử lý 4 nút bật/tắt kết hợp (y = 294..330)
+            if y_content >= 294 && y_content <= 330 && x >= left_text && x <= right_ctrl {
                 let btn_w = (inner_w - 18) / 4;
                 for i in 0..4 {
                     let bx = left_text + i * (btn_w + 6);
@@ -2107,20 +2104,16 @@ fn get_hovered_item(x: i32, y: i32, client_w: i32, page: u8) -> i32 {
                     }
                 }
             }
-            // Công tắc Loại bỏ dấu (y = 354..394)
-            if y_content >= 354 && y_content <= 394 && x >= right_ctrl - 52 && x <= right_ctrl {
-                return 91;
-            }
-            // Card 3: Công tắc Phím tắt Ctrl+Shift+F6 (y = 434..476)
-            if y_content >= 434 && y_content <= 476 && x >= right_ctrl - 52 && x <= right_ctrl {
+            // Card 3: Công tắc Phím tắt Ctrl+Shift+F6 (y = 372..414)
+            if y_content >= 372 && y_content <= 414 && x >= right_ctrl - 52 && x <= right_ctrl {
                 return 92;
             }
-            // Card 4: Nút Chuyển mã Clipboard ngay (y = 516..556)
-            if y_content >= 516 && y_content <= 556 && x >= left_text && x <= right_ctrl {
+            // Card 4: Nút Chuyển mã Clipboard ngay (y = 454..494)
+            if y_content >= 454 && y_content <= 494 && x >= left_text && x <= right_ctrl {
                 return 93;
             }
-            // Card 4: Nút Chuyển mã file .txt (y = 566..602)
-            if y_content >= 566 && y_content <= 602 && x >= left_text && x <= right_ctrl {
+            // Card 4: Nút Chuyển mã file .txt (y = 504..540)
+            if y_content >= 504 && y_content <= 540 && x >= left_text && x <= right_ctrl {
                 return 94;
             }
         }
@@ -2649,24 +2642,48 @@ fn handle_mouse_click(hwnd: HWND, x: i32, y: i32, client_w: i32) {
                 let cfg = &mut state.config;
                 std::mem::swap(&mut cfg.toolkit_src_charset, &mut cfg.toolkit_dst_charset);
                 changed = true;
-            } else if y_content >= 294 && y_content <= 328 && x >= left_text && x <= right_ctrl {
+            } else if y_content >= 294 && y_content <= 330 && x >= left_text && x <= right_ctrl {
                 let btn_w = (inner_w - 18) / 4;
-                let modes = [CaseMode::Keep, CaseMode::Upper, CaseMode::Lower, CaseMode::Title];
                 for i in 0..4 {
                     let bx = left_text + i * (btn_w + 6);
                     if x >= bx && x <= bx + btn_w {
-                        state.config.toolkit_case_mode = modes[i as usize];
+                        match i {
+                            0 => {
+                                state.config.toolkit_case_mode =
+                                    if state.config.toolkit_case_mode == CaseMode::Upper {
+                                        CaseMode::Keep
+                                    } else {
+                                        CaseMode::Upper
+                                    };
+                            }
+                            1 => {
+                                state.config.toolkit_case_mode =
+                                    if state.config.toolkit_case_mode == CaseMode::Lower {
+                                        CaseMode::Keep
+                                    } else {
+                                        CaseMode::Lower
+                                    };
+                            }
+                            2 => {
+                                state.config.toolkit_case_mode =
+                                    if state.config.toolkit_case_mode == CaseMode::Title {
+                                        CaseMode::Keep
+                                    } else {
+                                        CaseMode::Title
+                                    };
+                            }
+                            _ => {
+                                state.config.toolkit_strip_marks = !state.config.toolkit_strip_marks;
+                            }
+                        }
                         changed = true;
                         break;
                     }
                 }
-            } else if y_content >= 354 && y_content <= 394 && x >= right_ctrl - 52 && x <= right_ctrl {
-                state.config.toolkit_strip_marks = !state.config.toolkit_strip_marks;
-                changed = true;
-            } else if y_content >= 434 && y_content <= 476 && x >= right_ctrl - 52 && x <= right_ctrl {
+            } else if y_content >= 372 && y_content <= 414 && x >= right_ctrl - 52 && x <= right_ctrl {
                 state.config.toolkit_shortcut_enabled = !state.config.toolkit_shortcut_enabled;
                 changed = true;
-            } else if y_content >= 516 && y_content <= 556 && x >= left_text && x <= right_ctrl {
+            } else if y_content >= 454 && y_content <= 494 && x >= left_text && x <= right_ctrl {
                 drop(state);
                 let msg = match crate::hook::run_toolkit_clipboard_convert() {
                     std::result::Result::Ok(s) => format!("✓ {}", s),
@@ -2677,7 +2694,7 @@ fn handle_mouse_click(hwnd: HWND, x: i32, y: i32, client_w: i32) {
                     InvalidateRect(hwnd, null_mut(), 0);
                 }
                 return;
-            } else if y_content >= 566 && y_content <= 602 && x >= left_text && x <= right_ctrl {
+            } else if y_content >= 504 && y_content <= 540 && x >= left_text && x <= right_ctrl {
                 let opts = state.config.toolkit_options();
                 drop(state);
                 let msg = convert_txt_file_via_dialog(hwnd, opts);
@@ -4035,15 +4052,20 @@ unsafe fn render_page_elements(
             gdiplus_draw_rounded_card(graphics, left_text, 192 - sy, inner_w, 34, 8, swap_bg, ARGB_CARD_BORDER, 1.0);
             draw_gdip_text_centered(graphics, font_desc, "⇄  Đảo bảng mã (Nguồn ↔ Đích)", left_text, 192 - sy, inner_w, 34, ARGB_TEXT_PRIMARY);
 
-            // Card 2: Xử lý văn bản (y = 252..406)
-            gdiplus_draw_rounded_card(graphics, card_x, 252 - sy, card_w, 154, 10, ARGB_CARD_BG, ARGB_CARD_BORDER, 1.0);
-            draw_gdip_text(graphics, font_bold, "Chuyển kiểu chữ", left_text, 266 - sy, ARGB_TEXT_PRIMARY, false);
-            let mode_labels = ["Giữ nguyên", "CHỮ HOA", "chữ thường", "Đầu Từ"];
-            let modes = [CaseMode::Keep, CaseMode::Upper, CaseMode::Lower, CaseMode::Title];
+            // Card 2: Tùy chọn xử lý (4 nút bật/tắt kết hợp đồng bộ, y = 252..344)
+            gdiplus_draw_rounded_card(graphics, card_x, 252 - sy, card_w, 92, 10, ARGB_CARD_BG, ARGB_CARD_BORDER, 1.0);
+            draw_gdip_text(graphics, font_bold, "Tùy chọn xử lý", left_text, 265 - sy, ARGB_TEXT_PRIMARY, false);
+            let opt_labels = ["CHỮ HOA", "chữ thường", "Đầu Từ", "Bỏ dấu"];
+            let opt_active = [
+                config.toolkit_case_mode == CaseMode::Upper,
+                config.toolkit_case_mode == CaseMode::Lower,
+                config.toolkit_case_mode == CaseMode::Title,
+                config.toolkit_strip_marks,
+            ];
             let btn_w = (inner_w - 18) / 4;
             for i in 0..4 {
                 let bx = left_text + (i as i32) * (btn_w + 6);
-                let active = config.toolkit_case_mode == modes[i];
+                let active = opt_active[i];
                 let bg = if active {
                     ARGB_WHITE
                 } else if hover_id == 87 + i as i32 {
@@ -4052,39 +4074,33 @@ unsafe fn render_page_elements(
                     ARGB_PILL_TRACK
                 };
                 let border = if active { ARGB_WHITE } else { ARGB_CARD_BORDER };
-                gdiplus_draw_rounded_card(graphics, bx, 294 - sy, btn_w, 34, 8, bg, border, 1.0);
+                gdiplus_draw_rounded_card(graphics, bx, 294 - sy, btn_w, 36, 8, bg, border, 1.0);
                 let col = if active { ARGB_TEXT_DARK } else { ARGB_TEXT_MUTED };
-                draw_gdip_text_centered(graphics, font_desc, mode_labels[i], bx, 294 - sy, btn_w, 34, col);
+                draw_gdip_text_centered(graphics, font_desc, opt_labels[i], bx, 294 - sy, btn_w, 36, col);
             }
 
-            gdiplus_draw_line(graphics, left_text, 342 - sy, right_ctrl, 342 - sy, ARGB_DIVIDER, 1.0);
-            draw_gdip_text(graphics, font_bold, "Loại bỏ dấu tiếng Việt", left_text, 352 - sy, ARGB_TEXT_PRIMARY, false);
-            draw_gdip_text(graphics, font_desc, "Tiếng Việt Đẹp → Tieng Viet Dep", left_text, 376 - sy, ARGB_TEXT_MUTED, false);
-            let strip_p = TOOLKIT_STRIP_PROGRESS.load(Ordering::SeqCst) as f32 / 1000.0;
-            draw_animated_switch(graphics, right_ctrl - 50, 360 - sy, strip_p);
-
-            // Card 3: Phím tắt nhanh Ctrl+Shift+F6 (y = 420..490)
-            gdiplus_draw_rounded_card(graphics, card_x, 420 - sy, card_w, 70, 10, ARGB_CARD_BG, ARGB_CARD_BORDER, 1.0);
-            draw_gdip_text(graphics, font_bold, "Phím tắt Ctrl + Shift + F6", left_text, 434 - sy, ARGB_TEXT_PRIMARY, false);
-            draw_gdip_text(graphics, font_desc, "Chuyển mã nhanh Clipboard ở mọi ứng dụng", left_text, 458 - sy, ARGB_TEXT_MUTED, false);
+            // Card 3: Phím tắt nhanh Ctrl+Shift+F6 (y = 358..428)
+            gdiplus_draw_rounded_card(graphics, card_x, 358 - sy, card_w, 70, 10, ARGB_CARD_BG, ARGB_CARD_BORDER, 1.0);
+            draw_gdip_text(graphics, font_bold, "Phím tắt Ctrl + Shift + F6", left_text, 372 - sy, ARGB_TEXT_PRIMARY, false);
+            draw_gdip_text(graphics, font_desc, "Chuyển mã nhanh Clipboard ở mọi ứng dụng", left_text, 396 - sy, ARGB_TEXT_MUTED, false);
             let sc_p = TOOLKIT_SHORTCUT_PROGRESS.load(Ordering::SeqCst) as f32 / 1000.0;
-            draw_animated_switch(graphics, right_ctrl - 50, 442 - sy, sc_p);
+            draw_animated_switch(graphics, right_ctrl - 50, 380 - sy, sc_p);
 
-            // Card 4: Thực hiện (y = 504..616)
-            gdiplus_draw_rounded_card(graphics, card_x, 504 - sy, card_w, 112, 10, ARGB_CARD_BG, ARGB_CARD_BORDER, 1.0);
+            // Card 4: Thực hiện (y = 442..554)
+            gdiplus_draw_rounded_card(graphics, card_x, 442 - sy, card_w, 112, 10, ARGB_CARD_BG, ARGB_CARD_BORDER, 1.0);
             let clip_bg = if hover_id == 93 { ARGB_WHITE_HOVER } else { ARGB_WHITE };
-            gdiplus_draw_rounded_card(graphics, left_text, 516 - sy, inner_w, 40, 8, clip_bg, ARGB_WHITE, 1.0);
-            draw_gdip_text_centered(graphics, font_btn, "Chuyển mã Clipboard ngay", left_text, 516 - sy, inner_w, 40, ARGB_TEXT_DARK);
+            gdiplus_draw_rounded_card(graphics, left_text, 454 - sy, inner_w, 40, 8, clip_bg, ARGB_WHITE, 1.0);
+            draw_gdip_text_centered(graphics, font_btn, "Chuyển mã Clipboard ngay", left_text, 454 - sy, inner_w, 40, ARGB_TEXT_DARK);
 
             let file_bg = if hover_id == 94 { ARGB_CARD_HOVER } else { ARGB_PILL_TRACK };
-            gdiplus_draw_rounded_card(graphics, left_text, 566 - sy, inner_w, 36, 8, file_bg, ARGB_CARD_BORDER, 1.0);
-            draw_gdip_text_centered(graphics, font_desc, "Chuyển mã file văn bản (.txt)...", left_text, 566 - sy, inner_w, 36, ARGB_TEXT_PRIMARY);
+            gdiplus_draw_rounded_card(graphics, left_text, 504 - sy, inner_w, 36, 8, file_bg, ARGB_CARD_BORDER, 1.0);
+            draw_gdip_text_centered(graphics, font_desc, "Chuyển mã file văn bản (.txt)...", left_text, 504 - sy, inner_w, 36, ARGB_TEXT_PRIMARY);
 
             // Trạng thái phản hồi trực tiếp
             let status_msg = TOOLKIT_STATUS_TEXT.lock().unwrap().clone();
             if !status_msg.is_empty() {
                 let col = if status_msg.starts_with('✓') { 0xFF4ADE80 } else { ARGB_TEXT_MUTED };
-                draw_gdip_text_centered(graphics, font_desc, &status_msg, card_x, 624 - sy, card_w, 26, col);
+                draw_gdip_text_centered(graphics, font_desc, &status_msg, card_x, 560 - sy, card_w, 24, col);
             }
         }
 
