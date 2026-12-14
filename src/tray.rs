@@ -70,8 +70,7 @@ impl TrayManager {
         nid.uCallbackMessage = WM_APP_TRAY;
         nid.hIcon = icon;
 
-        let copy_len = tooltip.len().min(nid.szTip.len() - 1);
-        nid.szTip[..copy_len].copy_from_slice(&tooltip[..copy_len]);
+        nid.szTip = copy_wide_array(&tooltip);
 
         unsafe {
             Shell_NotifyIconW(NIM_ADD, &nid);
@@ -93,8 +92,7 @@ impl TrayManager {
         nid.uFlags = NIF_ICON | NIF_TIP;
         nid.hIcon = icon;
 
-        let copy_len = tooltip.len().min(nid.szTip.len() - 1);
-        nid.szTip[..copy_len].copy_from_slice(&tooltip[..copy_len]);
+        nid.szTip = copy_wide_array(&tooltip);
 
         unsafe {
             Shell_NotifyIconW(NIM_MODIFY, &nid);
@@ -109,12 +107,10 @@ impl TrayManager {
         nid.uFlags = 0x00000010; // NIF_INFO
 
         let wide_title = to_wide_chars(title);
-        let copy_title_len = wide_title.len().min(nid.szInfoTitle.len() - 1);
-        nid.szInfoTitle[..copy_title_len].copy_from_slice(&wide_title[..copy_title_len]);
+        nid.szInfoTitle = copy_wide_array(&wide_title);
 
         let wide_msg = to_wide_chars(message);
-        let copy_msg_len = wide_msg.len().min(nid.szInfo.len() - 1);
-        nid.szInfo[..copy_msg_len].copy_from_slice(&wide_msg[..copy_msg_len]);
+        nid.szInfo = copy_wide_array(&wide_msg);
 
         nid.dwInfoFlags = 0x00000001; // NIIF_INFO
 
@@ -185,6 +181,13 @@ unsafe fn append_separator(menu: HMENU) {
 
 fn to_wide_chars(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+fn copy_wide_array<const N: usize>(src: &[u16]) -> [u16; N] {
+    let mut buf = [0u16; N];
+    let len = src.len().min(N.saturating_sub(1));
+    buf[..len].copy_from_slice(&src[..len]);
+    buf
 }
 
 fn load_tray_icon(is_v: bool) -> HICON {
