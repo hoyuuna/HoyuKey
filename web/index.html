@@ -1122,8 +1122,13 @@
         const releases = await res.json();
         const validReleases = releases.filter(r => !r.draft);
         const stable = validReleases.find(r => !r.prerelease);
-        const latestAny = validReleases[0];
-        const primary = stable || latestAny;
+        const latestMultiArch = validReleases.find(r =>
+          findAssetForArch(r, 'x64') && findAssetForArch(r, 'x86') && findAssetForArch(r, 'arm64')
+        );
+        // Nếu bản stable mới nhất chưa có đủ cả 3 kiến trúc (x64/x86/ARM64), dùng bản đa kiến trúc mới nhất cho đồng bộ cả 3 tab
+        const primary = (stable && findAssetForArch(stable, 'x86') && findAssetForArch(stable, 'arm64'))
+          ? stable
+          : (latestMultiArch || stable || validReleases[0]);
         if (!primary) return;
 
         const heroVersion = primary.tag_name || '';
