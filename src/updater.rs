@@ -11,52 +11,19 @@ use windows_sys::Win32::Networking::WinInet::{
 
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
-#[repr(C)]
-struct SystemInfo {
-    w_processor_architecture: u16,
-    w_reserved: u16,
-    dw_page_size: u32,
-    lp_minimum_application_address: *mut std::ffi::c_void,
-    lp_maximum_application_address: *mut std::ffi::c_void,
-    dw_active_processor_mask: usize,
-    dw_number_of_processors: u32,
-    dw_processor_type: u32,
-    dw_allocation_granularity: u32,
-    w_processor_level: u16,
-    w_processor_revision: u16,
-}
+#[cfg(target_arch = "x86")]
+pub const VERSION_WITH_ARCH: &str = concat!(env!("CARGO_PKG_VERSION"), " x86");
+#[cfg(target_arch = "aarch64")]
+pub const VERSION_WITH_ARCH: &str = concat!(env!("CARGO_PKG_VERSION"), " arm64");
+#[cfg(not(any(target_arch = "x86", target_arch = "aarch64")))]
+pub const VERSION_WITH_ARCH: &str = concat!(env!("CARGO_PKG_VERSION"), " x64");
 
-#[link(name = "kernel32")]
-extern "system" {
-    fn GetNativeSystemInfo(lp_system_info: *mut SystemInfo);
-}
-
-/// Phát hiện kiến trúc CPU thật của máy Windows lúc chạy (không phụ thuộc tên file .exe).
-pub fn detect_native_asset_name() -> &'static str {
-    let mut info: SystemInfo = unsafe { std::mem::zeroed() };
-    unsafe {
-        GetNativeSystemInfo(&mut info);
-    }
-    match info.w_processor_architecture {
-        9 => "HoyuKey_x64.exe",   // PROCESSOR_ARCHITECTURE_AMD64
-        12 => "HoyuKey_arm64.exe", // PROCESSOR_ARCHITECTURE_ARM64
-        0 => "HoyuKey_x86.exe",   // PROCESSOR_ARCHITECTURE_INTEL
-        _ => {
-            #[cfg(target_arch = "x86")]
-            {
-                "HoyuKey_x86.exe"
-            }
-            #[cfg(target_arch = "aarch64")]
-            {
-                "HoyuKey_arm64.exe"
-            }
-            #[cfg(not(any(target_arch = "x86", target_arch = "aarch64")))]
-            {
-                "HoyuKey_x64.exe"
-            }
-        }
-    }
-}
+#[cfg(target_arch = "x86")]
+pub const RELEASE_ASSET_NAME: &str = "HoyuKey_x86.exe";
+#[cfg(target_arch = "aarch64")]
+pub const RELEASE_ASSET_NAME: &str = "HoyuKey_arm64.exe";
+#[cfg(not(any(target_arch = "x86", target_arch = "aarch64")))]
+pub const RELEASE_ASSET_NAME: &str = "HoyuKey_x64.exe";
 
 // 0: Không hiện modal
 // 1: Đang kiểm tra cập nhật...
@@ -281,8 +248,7 @@ fn fetch_releases_from_atom() -> Result<Vec<ReleaseInfo>, String> {
 
         let download_url = format!(
             "https://github.com/hoyuuna/HoyuKey/releases/download/{}/{}",
-            tag,
-            detect_native_asset_name()
+            tag, RELEASE_ASSET_NAME
         );
 
         let body = if let Some(content_pos) = entry_block.find("<content") {
@@ -483,8 +449,7 @@ fn extract_json_field(json: &str, field: &str) -> Option<String> {
 }
 
 fn extract_download_url(json: &str) -> Option<String> {
-    let asset_name = detect_native_asset_name();
-    let expected_suffix = format!("/{}", asset_name.to_ascii_lowercase());
+    let expected_suffix = format!("/{}", RELEASE_ASSET_NAME.to_ascii_lowercase());
     let mut fallback_x64: Option<String> = None;
 
     for line in json.split('\n') {
@@ -495,7 +460,7 @@ fn extract_download_url(json: &str) -> Option<String> {
                     if lower.ends_with(&expected_suffix) {
                         return Some(part.to_string());
                     }
-                    if asset_name == "HoyuKey_x64.exe" && lower.ends_with("/hoyukey.exe") {
+                    if RELEASE_ASSET_NAME == "HoyuKey_x64.exe" && lower.ends_with("/hoyukey.exe") {
                         fallback_x64 = Some(part.to_string());
                     }
                 }

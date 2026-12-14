@@ -127,8 +127,10 @@ jobs:
           name: "HoyuKey v${{ needs.version.outputs.version }}"
           body: |
             HoyuKey v${{ needs.version.outputs.version }}
+            **Có gì mới?**
+            ${{ github.event.head_commit.message }}
 
-            Phiên bản: ${{ needs.version.outputs.version }}
+            Phiên bản được build tự động
             Commit: ${{ github.sha }}
 
             | File | Nền tảng | Mô tả |
