@@ -541,7 +541,37 @@
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: var(--radius-lg);
-      padding: 32px 28px;
+      padding: 28px;
+    }
+
+    .arch-hero {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      color: var(--foreground);
+      margin-bottom: 4px;
+    }
+
+    .arch-hero svg {
+      width: 34px;
+      height: 34px;
+      display: block;
+      flex-shrink: 0;
+    }
+
+    .arch-hero-text {
+      font-size: 34px;
+      font-weight: 700;
+      line-height: 1;
+      letter-spacing: -0.02em;
+      display: block;
+    }
+
+    .all-releases-btn {
+      margin-top: 2px;
+      font-size: 0.85rem;
+      padding: 9px 18px;
     }
 
     .download-meta {
@@ -1216,6 +1246,12 @@
       <p>Tải HoyuKey miễn phí cho Windows 10/11 trở lên (x64, x86, ARM64) và bắt đầu gõ tiếng Việt mượt mà.</p>
       <div class="download-grid">
         <div class="download-box">
+          <div class="arch-hero" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="currentColor">
+              <path d="M2 3.5h9.2v8.2H2V3.5zm10.8 0H22v8.2h-9.2V3.5zM2 12.8h9.2v7.7H2v-7.7zm10.8 0H22v7.7h-9.2v-7.7z"/>
+            </svg>
+            <span id="arch-hero-label" class="arch-hero-text">X64</span>
+          </div>
           <div class="arch-tabs" role="tablist" aria-label="Chọn kiến trúc Windows">
             <div class="arch-slider" id="arch-slider" aria-hidden="true"></div>
             <button type="button" class="arch-tab active" data-arch="x64" onclick="selectArch('x64')">Windows x64</button>
@@ -1230,6 +1266,9 @@
           <div id="download-meta-text" class="download-meta">
             Windows 10/11 (x64, x86, ARM64) · ~ 4.6 MB
           </div>
+          <a href="https://github.com/hoyuuna/HoyuKey/releases" target="_blank" rel="noopener noreferrer" class="btn btn-outline all-releases-btn">
+            Xem tất cả phiên bản trên GitHub
+          </a>
         </div>
         <div class="install-guide">
           <h3>Hướng dẫn cài đặt trên Windows</h3>
@@ -1319,10 +1358,12 @@
       const meta = ARCH_META[selectedArch];
       const mainBtn = document.getElementById('main-download-btn');
       const mainLabel = document.getElementById('main-download-label');
+      const archHeroLabel = document.getElementById('arch-hero-label');
       const matchEl = document.getElementById('download-match-text');
       const downloadMeta = document.getElementById('download-meta-text');
       if (mainBtn && info.url) mainBtn.href = info.url;
       if (mainLabel) mainLabel.textContent = 'Tải xuống cho ' + meta.label;
+      if (archHeroLabel) archHeroLabel.textContent = selectedArch.toUpperCase();
       if (matchEl) {
         matchEl.classList.toggle('visible', Boolean(detectedArch && selectedArch === detectedArch));
       }
