@@ -33,9 +33,28 @@ jobs:
           echo "Calculated version: $VERSION (Build #$PATCH, Run #$RUN_NUM)"
 
   build-windows:
-    name: Build Windows
+    name: Build Windows (${{ matrix.arch }})
     needs: version
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            msvc_arch: x64
+            target: x86_64-pc-windows-msvc
+            asset_name: HoyuKey.exe
+            can_run_tests: true
+          - arch: x86
+            msvc_arch: x86
+            target: i686-pc-windows-msvc
+            asset_name: HoyuKey-x86.exe
+            can_run_tests: true
+          - arch: arm64
+            msvc_arch: x64_arm64
+            target: aarch64-pc-windows-msvc
+            asset_name: HoyuKey-arm64.exe
+            can_run_tests: false
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -48,34 +67,44 @@ jobs:
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
 
       - name: Rust Cache
         uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
 
       - name: Setup MSVC Developer Environment
         uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.msvc_arch }}
 
       - name: Run Tests
-        run: cargo test --verbose
+        if: matrix.can_run_tests
+        run: cargo test --target ${{ matrix.target }} --verbose
+
+      - name: Compile Tests (Cross-target)
+        if: "!matrix.can_run_tests"
+        run: cargo test --target ${{ matrix.target }} --no-run --verbose
 
       - name: Compile Resource & Build Release Binary
         shell: powershell
         run: |
           rc.exe /fo app.res app.rc
-          $env:RUSTFLAGS = "-C link-arg=app.res"
-          cargo build --release --bin hoyukey
+          cargo rustc --release --target ${{ matrix.target }} --bin hoyukey -- -C link-arg=app.res
 
       - name: Prepare Binary
         shell: powershell
         run: |
           New-Item -ItemType Directory -Force -Path dist
-          Copy-Item target/release/hoyukey.exe dist/HoyuKey.exe
+          Copy-Item "target/${{ matrix.target }}/release/hoyukey.exe" "dist/${{ matrix.asset_name }}"
 
       - name: Upload Windows Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: hoyukey-windows
-          path: dist/HoyuKey.exe
+          name: hoyukey-windows-${{ matrix.arch }}
+          path: dist/${{ matrix.asset_name }}
           retention-days: 5
 
   publish:
@@ -84,10 +113,11 @@ jobs:
     runs-on: ubuntu-latest
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
     steps:
-      - name: Download Windows Artifact
+      - name: Download Windows Artifacts
         uses: actions/download-artifact@v4
         with:
-          name: hoyukey-windows
+          pattern: hoyukey-windows-*
+          merge-multiple: true
           path: release-assets
 
       - name: Publish GitHub Pre-Release
@@ -103,14 +133,16 @@ jobs:
 
             | File | Nền tảng | Mô tả |
             | :--- | :--- | :--- |
-            | `HoyuKey.exe` | Windows x64 | Chạy trực tiếp |
+            | `HoyuKey.exe` | Windows x64 (64-bit) | Chạy trực tiếp |
+            | `HoyuKey-x86.exe` | Windows x86 (32-bit) | Chạy trực tiếp |
+            | `HoyuKey-arm64.exe` | Windows ARM64 | Chạy trực tiếp |
 
             ---
             ### Hướng dẫn cài đặt trên Windows:
-            Tải `HoyuKey.exe` về và mở chạy trực tiếp.
+            Tải đúng phiên bản theo kiến trúc máy về và mở chạy trực tiếp.
 
             Nếu Windows Security chặn nhầm do phần mềm chưa có chữ ký số:
-            1. Cho `HoyuKey.exe` vào một thư mục riêng (ví dụ: `C:\HoyuKey` hoặc `D:\HoyuKey`).
+            1. Cho file `.exe` vào một thư mục riêng (ví dụ: `C:\HoyuKey` hoặc `D:\HoyuKey`).
             2. Mở **Windows Security** -> chọn **Virus & threat protection**.
             3. Tại mục **Virus & threat protection settings**, chọn **Manage settings**.
             4. Cuộn xuống mục **Exclusions**, chọn **Add or remove exclusions** rồi thêm thư mục vừa tạo.
@@ -118,3 +150,5 @@ jobs:
           draft: false
           files: |
             release-assets/HoyuKey.exe
+            release-assets/HoyuKey-x86.exe
+            release-assets/HoyuKey-arm64.exe

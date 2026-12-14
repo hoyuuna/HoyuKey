@@ -11,6 +11,21 @@ use windows_sys::Win32::Networking::WinInet::{
 
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
+pub const RELEASE_ASSET_NAME: &str = {
+    #[cfg(target_arch = "x86")]
+    {
+        "HoyuKey-x86.exe"
+    }
+    #[cfg(target_arch = "aarch64")]
+    {
+        "HoyuKey-arm64.exe"
+    }
+    #[cfg(not(any(target_arch = "x86", target_arch = "aarch64")))]
+    {
+        "HoyuKey.exe"
+    }
+};
+
 // 0: Không hiện modal
 // 1: Đang kiểm tra cập nhật...
 // 2: Phát hiện bản cập nhật mới (Hỏi Cập nhật ngay / Để sau)
@@ -233,8 +248,8 @@ fn fetch_releases_from_atom() -> Result<Vec<ReleaseInfo>, String> {
         };
 
         let download_url = format!(
-            "https://github.com/hoyuuna/HoyuKey/releases/download/{}/HoyuKey.exe",
-            tag
+            "https://github.com/hoyuuna/HoyuKey/releases/download/{}/{}",
+            tag, RELEASE_ASSET_NAME
         );
 
         let body = if let Some(content_pos) = entry_block.find("<content") {
@@ -435,11 +450,12 @@ fn extract_json_field(json: &str, field: &str) -> Option<String> {
 }
 
 fn extract_download_url(json: &str) -> Option<String> {
+    let expected_suffix = format!("/{}", RELEASE_ASSET_NAME.to_ascii_lowercase());
     for line in json.split('\n') {
         if line.contains("browser_download_url") && line.contains(".exe") {
             let parts: Vec<&str> = line.split('"').collect();
             for part in parts {
-                if part.starts_with("http") && part.ends_with(".exe") {
+                if part.starts_with("http") && part.to_ascii_lowercase().ends_with(&expected_suffix) {
                     return Some(part.to_string());
                 }
             }
@@ -679,7 +695,9 @@ mod tests {
                 "prerelease": true,
                 "body": "HoyuKey v1.0.0\nPhiên bản tự động",
                 "assets": [
-                    { "browser_download_url": "https://github.com/hoyuuna/HoyuKey/releases/download/v1.0.0/HoyuKey.exe" }
+                    { "browser_download_url": "https://github.com/hoyuuna/HoyuKey/releases/download/v1.0.0/HoyuKey.exe" },
+                    { "browser_download_url": "https://github.com/hoyuuna/HoyuKey/releases/download/v1.0.0/HoyuKey-x86.exe" },
+                    { "browser_download_url": "https://github.com/hoyuuna/HoyuKey/releases/download/v1.0.0/HoyuKey-arm64.exe" }
                 ]
             },
             {
@@ -687,7 +705,9 @@ mod tests {
                 "prerelease": false,
                 "body": "Bản chính thức v0.9.0",
                 "assets": [
-                    { "browser_download_url": "https://github.com/hoyuuna/HoyuKey/releases/download/v0.9.0/HoyuKey.exe" }
+                    { "browser_download_url": "https://github.com/hoyuuna/HoyuKey/releases/download/v0.9.0/HoyuKey.exe" },
+                    { "browser_download_url": "https://github.com/hoyuuna/HoyuKey/releases/download/v0.9.0/HoyuKey-x86.exe" },
+                    { "browser_download_url": "https://github.com/hoyuuna/HoyuKey/releases/download/v0.9.0/HoyuKey-arm64.exe" }
                 ]
             }
         ]"#;
