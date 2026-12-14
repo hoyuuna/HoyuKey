@@ -127,8 +127,6 @@ jobs:
           name: "HoyuKey v${{ needs.version.outputs.version }}"
           body: |
             HoyuKey v${{ needs.version.outputs.version }}
-            **Có gì mới?**
-            ${{ github.event.head_commit.message }}
 
             Phiên bản được build tự động
             Commit: ${{ github.sha }}
@@ -139,10 +137,11 @@ jobs:
             | `HoyuKey_x86.exe` | Windows x86 (32-bit) | Chạy trực tiếp |
             | `HoyuKey_arm64.exe` | Windows ARM64 | Chạy trực tiếp |
 
+            **Yêu cầu hệ thống:** Windows 10 / Windows 11 trở lên (chạy trực tiếp, không cần cài thêm thư viện).
+
             ---
             ### Hướng dẫn cài đặt trên Windows:
-            - **Yêu cầu hệ thống:** Windows 10 / Windows 11 trở lên (x64, x86, ARM64) — chạy trực tiếp, không cần cài thêm thư viện.
-            - Tải đúng phiên bản theo kiến trúc máy về và mở chạy trực tiếp.
+            Tải đúng phiên bản theo kiến trúc máy về và mở chạy trực tiếp.
 
             Nếu Windows Security chặn nhầm do phần mềm chưa có chữ ký số:
             1. Cho file `.exe` vào một thư mục riêng (ví dụ: `C:\HoyuKey` hoặc `D:\HoyuKey`).
