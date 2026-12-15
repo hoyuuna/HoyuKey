@@ -27,6 +27,8 @@ const WM_MOUSEWHEEL: u32 = 0x020A;
 // Quản lý cuộn nội dung (Scrollable content)
 static SCROLL_Y: AtomicI32 = AtomicI32::new(0);
 static TARGET_SCROLL_Y: AtomicI32 = AtomicI32::new(0);
+static CHANGELOG_CARD_HEIGHT: AtomicI32 = AtomicI32::new(140);
+const OFFICIAL_WEBSITE_URL: &str = "https://hoyukey.vercel.app/";
 
 use crate::config::{CaseMode, Charset, Config, InputMethod, MacroEntry, SwitchKey};
 use crate::tray::WM_APP_UPDATE_TRAY;
@@ -1706,7 +1708,11 @@ fn get_max_scroll_for_page(page: u8) -> i32 {
             let total_bottom = card_ram_y + h2 + 20;
             (total_bottom - 576).max(0)
         }
-        3 => 110,
+        3 => {
+            let cl_h = CHANGELOG_CARD_HEIGHT.load(Ordering::SeqCst).max(96);
+            let total_bottom = 472 + cl_h + 24;
+            (total_bottom - 584).max(0)
+        }
         5 => {
             let anim_p1 = BROWSER_INPUT_ANIM.load(Ordering::SeqCst) as f32 / 1000.0;
             let ease1 = 1.0 - (1.0 - anim_p1).powi(3);
@@ -1738,6 +1744,30 @@ fn get_layout_metrics(w: i32) -> (i32, i32, i32, i32, i32, i32) {
     let right_ctrl = card_right - 20;
     let left_text = card_x + 20;
     (card_x, card_w, card_right, right_ctrl, left_text, margin_x)
+}
+
+fn about_action_buttons_rect(card_x: i32, card_w: i32) -> (i32, i32, i32, i32, i32) {
+    let btn_w = 200;
+    let btn_gap = 10;
+    let total_w = btn_w * 2 + btn_gap;
+    let update_x = card_x + (card_w - total_w) / 2;
+    let website_x = update_x + btn_w + btn_gap;
+    (update_x, website_x, 250, btn_w, 42)
+}
+
+fn open_url_in_browser(url: &str) {
+    let open = to_wide("open");
+    let wide_url = to_wide(url);
+    unsafe {
+        windows_sys::Win32::UI::Shell::ShellExecuteW(
+            null_mut(),
+            open.as_ptr(),
+            wide_url.as_ptr(),
+            null_mut(),
+            null_mut(),
+            SW_SHOW,
+        );
+    }
 }
 
 fn get_hovered_item(x: i32, y: i32, client_w: i32, page: u8) -> i32 {
@@ -1958,13 +1988,15 @@ fn get_hovered_item(x: i32, y: i32, client_w: i32, page: u8) -> i32 {
                 }
             }
         } else if page == 3 {
-            // Giới thiệu: Nút Kiểm tra cập nhật
-            let btn_update_w = 240;
-            let btn_update_x = card_x + (card_w - btn_update_w) / 2;
-            let btn_update_y = 250;
-            let btn_update_h = 42;
-            if x >= btn_update_x && x <= btn_update_x + btn_update_w && y_content >= btn_update_y && y_content <= btn_update_y + btn_update_h {
-                return 25;
+            // Giới thiệu: Nút Kiểm tra cập nhật & Website chính thức
+            let (btn_update_x, btn_web_x, btn_y, btn_w, btn_h) = about_action_buttons_rect(card_x, card_w);
+            if y_content >= btn_y && y_content <= btn_y + btn_h {
+                if x >= btn_update_x && x <= btn_update_x + btn_w {
+                    return 25;
+                }
+                if x >= btn_web_x && x <= btn_web_x + btn_w {
+                    return 28;
+                }
             }
             if x >= right_ctrl - 52 && x <= right_ctrl {
                 if y_content >= 326 && y_content <= 370 {
@@ -2453,15 +2485,19 @@ fn handle_mouse_click(hwnd: HWND, x: i32, y: i32, client_w: i32) {
                 }
             }
         } else if page == 3 {
-            // Nút Kiểm tra cập nhật
-            let btn_update_w = 240;
-            let btn_update_x = card_x + (card_w - btn_update_w) / 2;
-            let btn_update_y = 250;
-            let btn_update_h = 42;
-            if x >= btn_update_x && x <= btn_update_x + btn_update_w && y_content >= btn_update_y && y_content <= btn_update_y + btn_update_h {
-                drop(state);
-                crate::updater::start_checking_update(hwnd);
-                return;
+            // Nút Kiểm tra cập nhật & Website chính thức
+            let (btn_update_x, btn_web_x, btn_y, btn_w, btn_h) = about_action_buttons_rect(card_x, card_w);
+            if y_content >= btn_y && y_content <= btn_y + btn_h {
+                if x >= btn_update_x && x <= btn_update_x + btn_w {
+                    drop(state);
+                    crate::updater::start_checking_update(hwnd);
+                    return;
+                }
+                if x >= btn_web_x && x <= btn_web_x + btn_w {
+                    drop(state);
+                    open_url_in_browser(OFFICIAL_WEBSITE_URL);
+                    return;
+                }
             }
             if x >= right_ctrl - 52 && x <= right_ctrl {
                 if y_content >= 326 && y_content <= 370 {
@@ -3660,15 +3696,18 @@ unsafe fn render_page_elements(
             let ver_text = format!("Phiên bản: v{}", crate::updater::version_display_string());
             draw_gdip_text_centered(graphics, font_desc, &ver_text, card_x, 206 - sy, card_w, 22, ARGB_TEXT_MUTED);
 
-            // Nút "Kiểm tra cập nhật" hiện đại
-            let btn_update_w = 240;
-            let btn_update_x = card_x + (card_w - btn_update_w) / 2;
-            let btn_update_y = 250 - sy;
-            let btn_update_h = 42;
+            // Hàng 2 nút: "Kiểm tra cập nhật" (chính) + "Website chính thức" (xám)
+            let (btn_update_x, btn_web_x, btn_y_base, btn_w, btn_h) = about_action_buttons_rect(card_x, card_w);
+            let btn_y = btn_y_base - sy;
 
             let update_btn_bg = if hover_id == 25 { ARGB_WHITE_HOVER } else { ARGB_WHITE };
-            gdiplus_draw_rounded_card(graphics, btn_update_x, btn_update_y, btn_update_w, btn_update_h, 8, update_btn_bg, ARGB_WHITE, 1.0);
-            draw_gdip_text_centered(graphics, font_btn, "Kiểm tra cập nhật", btn_update_x, btn_update_y, btn_update_w, btn_update_h, ARGB_TEXT_DARK);
+            gdiplus_draw_rounded_card(graphics, btn_update_x, btn_y, btn_w, btn_h, 8, update_btn_bg, ARGB_WHITE, 1.0);
+            draw_gdip_text_centered(graphics, font_btn, "Kiểm tra cập nhật", btn_update_x, btn_y, btn_w, btn_h, ARGB_TEXT_DARK);
+
+            let web_btn_bg = if hover_id == 28 { ARGB_CARD_BORDER } else { ARGB_PILL_TRACK };
+            let web_btn_text = if hover_id == 28 { ARGB_TEXT_PRIMARY } else { ARGB_TEXT_MUTED };
+            gdiplus_draw_rounded_card(graphics, btn_web_x, btn_y, btn_w, btn_h, 8, web_btn_bg, ARGB_CARD_BORDER, 1.0);
+            draw_gdip_text_centered(graphics, font_btn, "Website chính thức", btn_web_x, btn_y, btn_w, btn_h, web_btn_text);
 
             // Card 2: Cài đặt cập nhật (2 công tắc)
             let opt_y = 316 - sy;
@@ -3688,39 +3727,45 @@ unsafe fn render_page_elements(
             let auto_check_p = AUTO_CHECK_UPDATES_PROGRESS.load(Ordering::SeqCst) as f32 / 1000.0;
             draw_animated_switch(graphics, right_ctrl - 50, opt_y + 92, auto_check_p);
 
-            // Card 3: Changelog Nhật ký thay đổi (Lấy động trực tiếp từ GitHub Releases)
+            // Card 3: Changelog Nhật ký thay đổi (Chỉ hiển thị phần "Có gì mới?" đúng format GitHub Markdown)
             let cl_y = 472 - sy;
-            let cl_h = 244;
-            gdiplus_draw_rounded_card(graphics, card_x, cl_y, card_w, cl_h, 10, ARGB_CARD_BG, ARGB_CARD_BORDER, 1.0);
-            draw_gdip_text(graphics, font_section, "NHẬT KÝ THAY ĐỔI", left_text, cl_y + 16, ARGB_STATUS_MUTED, false);
-
             let raw_changelog = crate::updater::CHANGELOG_BODY.lock().unwrap().clone();
-            let changelog_text = if raw_changelog.is_empty() {
-                "• Đang tải nhật ký thay đổi từ GitHub...".to_string()
+            let changelog_md = if raw_changelog.is_empty() {
+                "Đang tải nhật ký thay đổi từ GitHub...".to_string()
             } else {
-                raw_changelog
+                crate::updater::extract_whats_new_markdown(&raw_changelog)
             };
 
+            let max_text_w = (card_w - 40) as f32;
+            let wrapped_lines = layout_markdown_changelog(
+                graphics,
+                &changelog_md,
+                max_text_w,
+                font_desc,
+                font_tab,
+                font_bold,
+            );
+            let content_h: i32 = wrapped_lines.iter().map(|l| l.height).sum();
+            let cl_h = (42 + content_h + 18).max(96);
+            CHANGELOG_CARD_HEIGHT.store(cl_h, Ordering::SeqCst);
+
+            gdiplus_draw_rounded_card(graphics, card_x, cl_y, card_w, cl_h, 10, ARGB_CARD_BG, ARGB_CARD_BORDER, 1.0);
+            draw_gdip_text(graphics, font_section, "CÓ GÌ MỚI", left_text, cl_y + 16, ARGB_STATUS_MUTED, false);
+
             let mut log_y = cl_y + 42;
-            for line in changelog_text.lines() {
-                let trimmed = line.trim();
-                if trimmed.is_empty() {
-                    continue;
+            for line in &wrapped_lines {
+                if log_y + line.height >= 0 && log_y <= 590 {
+                    draw_markdown_line(
+                        graphics,
+                        line,
+                        left_text as f32,
+                        log_y as f32,
+                        font_desc,
+                        font_tab,
+                        font_bold,
+                    );
                 }
-                let display_line = if trimmed.starts_with('#') {
-                    trimmed.trim_start_matches('#').trim().to_string()
-                } else if trimmed.starts_with("- ") || trimmed.starts_with("* ") {
-                    format!("• {}", &trimmed[2..])
-                } else if trimmed.starts_with("•") {
-                    trimmed.to_string()
-                } else {
-                    format!("• {}", trimmed)
-                };
-                draw_gdip_text(graphics, font_desc, &display_line, left_text, log_y, ARGB_TEXT_PRIMARY, false);
-                log_y += 26;
-                if log_y > cl_y + cl_h - 26 {
-                    break;
-                }
+                log_y += line.height;
             }
         } else if page == 4 {
             // Card 3 tùy chọn hỗ trợ soạn thảo (cao 214px, y = 86..300)
@@ -4884,6 +4929,358 @@ unsafe fn draw_gdip_text_multiline(
 
     GdipDeleteBrush(brush as *mut GpBrush);
     GdipDeleteStringFormat(format);
+}
+
+#[derive(Clone)]
+struct MdSpan {
+    text: String,
+    bold: bool,
+    code: bool,
+}
+
+struct MdVisualLine {
+    spans: Vec<MdSpan>,
+    is_heading: bool,
+    height: i32,
+}
+
+fn parse_md_inline_spans(line: &str, force_bold: bool) -> Vec<MdSpan> {
+    let chars: Vec<char> = line.chars().collect();
+    let mut spans: Vec<MdSpan> = Vec::new();
+    let mut cur = String::new();
+    let mut bold = force_bold;
+    let mut code = false;
+    let mut i = 0;
+
+    let flush = |cur: &mut String, bold: bool, code: bool, spans: &mut Vec<MdSpan>| {
+        if !cur.is_empty() {
+            spans.push(MdSpan {
+                text: std::mem::take(cur),
+                bold,
+                code,
+            });
+        }
+    };
+
+    while i < chars.len() {
+        if !code && i + 1 < chars.len() && chars[i] == '*' && chars[i + 1] == '*' {
+            // Chỉ toggle ** nếu đang đóng bold hoặc còn cặp ** đóng phía sau
+            let has_closing = bold
+                || chars[i + 2..]
+                    .windows(2)
+                    .any(|w| w[0] == '*' && w[1] == '*');
+            if has_closing {
+                flush(&mut cur, bold, code, &mut spans);
+                bold = if force_bold { true } else { !bold };
+                i += 2;
+                continue;
+            }
+        }
+        if chars[i] == '`' {
+            let has_closing = code || chars[i + 1..].contains(&'`');
+            if has_closing {
+                flush(&mut cur, bold, code, &mut spans);
+                code = !code;
+                i += 1;
+                continue;
+            }
+        }
+        cur.push(chars[i]);
+        i += 1;
+    }
+    flush(&mut cur, bold, code, &mut spans);
+    spans
+}
+
+unsafe fn create_typographic_format() -> *mut GpStringFormat {
+    let mut generic: *mut GpStringFormat = null_mut();
+    GdipStringFormatGetGenericTypographic(&mut generic);
+    let mut format: *mut GpStringFormat = null_mut();
+    if !generic.is_null() {
+        GdipCloneStringFormat(generic, &mut format);
+    } else {
+        GdipCreateStringFormat(0, 0, &mut format);
+    }
+    if !format.is_null() {
+        // StringFormatFlagsMeasureTrailingSpaces (0x0800) | StringFormatFlagsNoWrap (0x1000)
+        GdipSetStringFormatFlags(format, 0x00000800 | 0x00001000);
+    }
+    format
+}
+
+unsafe fn measure_gdip_span_width(
+    graphics: *mut GpGraphics,
+    font: *mut GpFont,
+    format: *mut GpStringFormat,
+    text: &str,
+) -> f32 {
+    if text.is_empty() {
+        return 0.0;
+    }
+    let wide = to_wide(text);
+    let rect = RectF {
+        X: 0.0,
+        Y: 0.0,
+        Width: 4000.0,
+        Height: 100.0,
+    };
+    let mut bound = RectF {
+        X: 0.0,
+        Y: 0.0,
+        Width: 0.0,
+        Height: 0.0,
+    };
+    GdipMeasureString(
+        graphics,
+        wide.as_ptr(),
+        wide.len() as i32 - 1,
+        font,
+        &rect,
+        format,
+        &mut bound,
+        null_mut(),
+        null_mut(),
+    );
+    bound.Width
+}
+
+unsafe fn layout_markdown_changelog(
+    graphics: *mut GpGraphics,
+    md: &str,
+    max_width: f32,
+    font_regular: *mut GpFont,
+    font_bold_inline: *mut GpFont,
+    font_heading: *mut GpFont,
+) -> Vec<MdVisualLine> {
+    let format = create_typographic_format();
+    let mut result: Vec<MdVisualLine> = Vec::new();
+
+    for raw_line in md.lines() {
+        let trimmed = raw_line.trim_end();
+        if trimmed.trim().is_empty() {
+            result.push(MdVisualLine {
+                spans: Vec::new(),
+                is_heading: false,
+                height: 10,
+            });
+            continue;
+        }
+
+        let (is_heading, content) = if trimmed.starts_with("### ")
+            || trimmed.starts_with("## ")
+            || trimmed.starts_with("# ")
+        {
+            (true, trimmed.trim_start_matches('#').trim())
+        } else {
+            (false, trimmed)
+        };
+
+        let line_h = if is_heading { 26 } else { 22 };
+        let parsed_spans = parse_md_inline_spans(content, is_heading);
+
+        // Tách thành từng token (từ / khoảng trắng) giữ nguyên style
+        let mut tokens: Vec<MdSpan> = Vec::new();
+        for sp in parsed_spans {
+            let mut buf = String::new();
+            let mut in_space = false;
+            for ch in sp.text.chars() {
+                let ch_space = ch == ' ' || ch == '\t';
+                if !buf.is_empty() && ch_space != in_space {
+                    tokens.push(MdSpan {
+                        text: std::mem::take(&mut buf),
+                        bold: sp.bold,
+                        code: sp.code,
+                    });
+                }
+                buf.push(if ch == '\t' { ' ' } else { ch });
+                in_space = ch_space;
+            }
+            if !buf.is_empty() {
+                tokens.push(MdSpan {
+                    text: buf,
+                    bold: sp.bold,
+                    code: sp.code,
+                });
+            }
+        }
+
+        let mut cur_line: Vec<MdSpan> = Vec::new();
+        let mut cur_w: f32 = 0.0;
+
+        let push_span = |line: &mut Vec<MdSpan>, sp: MdSpan| {
+            if let Some(last) = line.last_mut() {
+                if last.bold == sp.bold && last.code == sp.code {
+                    last.text.push_str(&sp.text);
+                    return;
+                }
+            }
+            line.push(sp);
+        };
+
+        for tok in tokens {
+            let font = if is_heading {
+                font_heading
+            } else if tok.bold {
+                font_bold_inline
+            } else {
+                font_regular
+            };
+            let is_space_tok = tok.text.chars().all(|c| c == ' ');
+            let tok_w = measure_gdip_span_width(graphics, font, format, &tok.text);
+
+            if is_space_tok && cur_line.is_empty() {
+                continue;
+            }
+
+            if cur_w + tok_w <= max_width || (cur_line.is_empty() && tok_w <= max_width) {
+                push_span(&mut cur_line, tok);
+                cur_w += tok_w;
+            } else if !cur_line.is_empty() && tok_w <= max_width {
+                result.push(MdVisualLine {
+                    spans: std::mem::take(&mut cur_line),
+                    is_heading,
+                    height: line_h,
+                });
+                cur_w = 0.0;
+                if !is_space_tok {
+                    push_span(&mut cur_line, tok);
+                    cur_w = tok_w;
+                }
+            } else {
+                // Token quá dài (vd URL / chuỗi liền không dấu cách): ngắt theo ký tự
+                if !cur_line.is_empty() {
+                    result.push(MdVisualLine {
+                        spans: std::mem::take(&mut cur_line),
+                        is_heading,
+                        height: line_h,
+                    });
+                    cur_w = 0.0;
+                }
+                let mut piece = String::new();
+                let mut piece_w = 0.0;
+                for ch in tok.text.chars() {
+                    let mut tmp = [0u8; 4];
+                    let ch_str = ch.encode_utf8(&mut tmp);
+                    let cw = measure_gdip_span_width(graphics, font, format, ch_str);
+                    if !piece.is_empty() && piece_w + cw > max_width {
+                        push_span(
+                            &mut cur_line,
+                            MdSpan {
+                                text: std::mem::take(&mut piece),
+                                bold: tok.bold,
+                                code: tok.code,
+                            },
+                        );
+                        result.push(MdVisualLine {
+                            spans: std::mem::take(&mut cur_line),
+                            is_heading,
+                            height: line_h,
+                        });
+                        piece_w = 0.0;
+                    }
+                    piece.push(ch);
+                    piece_w += cw;
+                }
+                if !piece.is_empty() {
+                    push_span(
+                        &mut cur_line,
+                        MdSpan {
+                            text: piece,
+                            bold: tok.bold,
+                            code: tok.code,
+                        },
+                    );
+                    cur_w = piece_w;
+                }
+            }
+        }
+
+        if !cur_line.is_empty() {
+            result.push(MdVisualLine {
+                spans: cur_line,
+                is_heading,
+                height: line_h,
+            });
+        }
+    }
+
+    if !format.is_null() {
+        GdipDeleteStringFormat(format);
+    }
+    result
+}
+
+unsafe fn draw_markdown_line(
+    graphics: *mut GpGraphics,
+    line: &MdVisualLine,
+    start_x: f32,
+    y: f32,
+    font_regular: *mut GpFont,
+    font_bold_inline: *mut GpFont,
+    font_heading: *mut GpFont,
+) {
+    if line.spans.is_empty() {
+        return;
+    }
+    let format = create_typographic_format();
+    let mut x = start_x;
+
+    for sp in &line.spans {
+        let font = if line.is_heading {
+            font_heading
+        } else if sp.bold {
+            font_bold_inline
+        } else {
+            font_regular
+        };
+        let w = measure_gdip_span_width(graphics, font, format, &sp.text);
+        let color = if line.is_heading || sp.bold {
+            ARGB_TEXT_PRIMARY
+        } else if sp.code {
+            0xFFE4E4E7
+        } else {
+            0xFFD4D4D8
+        };
+
+        if sp.code && !sp.text.trim().is_empty() {
+            gdiplus_draw_rounded_card(
+                graphics,
+                (x - 2.0).round() as i32,
+                (y - 1.0).round() as i32,
+                (w + 4.0).ceil() as i32,
+                (line.height - 3).max(16),
+                4,
+                0xFF202026,
+                0xFF2E2E36,
+                1.0,
+            );
+        }
+
+        let wide = to_wide(&sp.text);
+        let rect = RectF {
+            X: x,
+            Y: y,
+            Width: w + 8.0,
+            Height: line.height as f32 + 4.0,
+        };
+        let mut brush: *mut GpSolidFill = null_mut();
+        GdipCreateSolidFill(color, &mut brush);
+        GdipDrawString(
+            graphics,
+            wide.as_ptr(),
+            wide.len() as i32 - 1,
+            font,
+            &rect,
+            format,
+            brush as *mut GpBrush,
+        );
+        GdipDeleteBrush(brush as *mut GpBrush);
+        x += w;
+    }
+
+    if !format.is_null() {
+        GdipDeleteStringFormat(format);
+    }
 }
 
 fn fast_box_blur_32(pixels: &mut [u32], w: usize, h: usize, radius: usize) {

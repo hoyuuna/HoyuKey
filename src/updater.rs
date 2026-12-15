@@ -74,7 +74,7 @@ pub struct ReleaseInfo {
 pub fn ensure_changelog_loaded(hwnd: HWND) {
     {
         let log = CHANGELOG_BODY.lock().unwrap();
-        if !log.is_empty() && !log.starts_with("• Chưa") && !log.starts_with("• Đang") {
+        if !log.is_empty() && !log.starts_with("Chưa") && !log.starts_with("Đang") {
             return;
         }
     }
@@ -83,7 +83,7 @@ pub fn ensure_changelog_loaded(hwnd: HWND) {
         return;
     }
 
-    *CHANGELOG_BODY.lock().unwrap() = "• Đang tải nhật ký thay đổi từ GitHub...".to_string();
+    *CHANGELOG_BODY.lock().unwrap() = "Đang tải nhật ký thay đổi từ GitHub...".to_string();
     let hwnd_raw = hwnd as isize;
 
     std::thread::spawn(move || {
@@ -102,12 +102,12 @@ pub fn ensure_changelog_loaded(hwnd: HWND) {
                     *CHANGELOG_BODY.lock().unwrap() = first.body.clone();
                 } else {
                     *CHANGELOG_BODY.lock().unwrap() =
-                        "• Chưa có nhật ký thay đổi nào trên GitHub.".to_string();
+                        "Chưa có nhật ký thay đổi nào trên GitHub.".to_string();
                 }
             }
             Err(_) => {
                 *CHANGELOG_BODY.lock().unwrap() =
-                    "• Chưa thể tải nhật ký cập nhật do chưa có kết nối mạng.\n• Nhật ký sẽ tự động hiển thị khi có kết nối.".to_string();
+                    "Chưa thể tải nhật ký cập nhật do chưa có kết nối mạng.\nNhật ký sẽ tự động hiển thị khi có kết nối.".to_string();
             }
         }
         IS_FETCHING_CHANGELOG.store(false, Ordering::SeqCst);
@@ -115,6 +115,85 @@ pub fn ensure_changelog_loaded(hwnd: HWND) {
             InvalidateRect(hwnd, null_mut(), 0);
         }
     });
+}
+
+/// Trích xuất chỉ phần nội dung "Có gì mới?" từ mô tả release GitHub,
+/// giữ nguyên định dạng markdown (in đậm, xuống dòng, danh sách...) và loại bỏ phần bảng/hướng dẫn cài đặt.
+pub fn extract_whats_new_markdown(raw: &str) -> String {
+    let normalized = raw.replace("\r\n", "\n");
+    let lines: Vec<&str> = normalized.lines().collect();
+
+    let is_whats_new_header = |line: &str| -> bool {
+        let clean = line
+            .trim()
+            .trim_start_matches('#')
+            .trim()
+            .trim_matches('*')
+            .trim()
+            .to_lowercase();
+        clean == "có gì mới?" || clean == "có gì mới"
+    };
+
+    let is_footer_start = |line: &str| -> bool {
+        let t = line.trim();
+        let lower = t.to_lowercase();
+        lower.starts_with("phiên bản được build tự động")
+            || lower.starts_with("phiên bản ổn định")
+            || lower.starts_with("commit:")
+            || lower.starts_with("| file")
+            || lower.starts_with("| :---")
+            || lower.starts_with("|---")
+            || lower.starts_with("**yêu cầu hệ thống")
+            || lower.starts_with("yêu cầu hệ thống:")
+            || t == "---"
+            || t == "***"
+            || lower.starts_with("### hướng dẫn cài đặt")
+            || lower.starts_with("hướng dẫn cài đặt")
+    };
+
+    let start_idx = if let Some(pos) = lines.iter().position(|l| is_whats_new_header(l)) {
+        pos + 1
+    } else {
+        // Không có mục "Có gì mới?": bỏ dòng tiêu đề "HoyuKey v..." nếu có
+        if lines
+            .first()
+            .map(|l| l.trim().to_lowercase().starts_with("hoyukey v"))
+            .unwrap_or(false)
+        {
+            1
+        } else {
+            0
+        }
+    };
+
+    let mut out: Vec<String> = Vec::new();
+    let mut prev_blank = false;
+
+    for line in &lines[start_idx..] {
+        if is_footer_start(line) {
+            break;
+        }
+        let trimmed_end = line.trim_end();
+        if trimmed_end.trim().is_empty() {
+            if !out.is_empty() && !prev_blank {
+                out.push(String::new());
+                prev_blank = true;
+            }
+        } else {
+            out.push(trimmed_end.to_string());
+            prev_blank = false;
+        }
+    }
+
+    while out.last().map(|l| l.is_empty()).unwrap_or(false) {
+        out.pop();
+    }
+
+    if out.is_empty() {
+        normalized.trim().to_string()
+    } else {
+        out.join("\n")
+    }
 }
 
 pub fn start_checking_update(hwnd: HWND) {
@@ -313,11 +392,18 @@ fn clean_html_to_markdown(html: &str) -> String {
         .replace("&quot;", "\"")
         .replace("&#39;", "'");
 
-    let with_newlines = unescaped
+    let with_markup = unescaped
+        .replace("<strong>", "**")
+        .replace("</strong>", "**")
+        .replace("<b>", "**")
+        .replace("</b>", "**")
+        .replace("<code>", "`")
+        .replace("</code>", "`")
         .replace("<br>", "\n")
         .replace("<br/>", "\n")
         .replace("<br />", "\n")
-        .replace("</p>", "\n")
+        .replace("</p>", "\n\n")
+        .replace("<li>", "- ")
         .replace("</li>", "\n")
         .replace("</div>", "\n")
         .replace("</h1>", "\n")
@@ -326,7 +412,7 @@ fn clean_html_to_markdown(html: &str) -> String {
 
     let mut in_tag = false;
     let mut cleaned = String::new();
-    for ch in with_newlines.chars() {
+    for ch in with_markup.chars() {
         if ch == '<' {
             in_tag = true;
         } else if ch == '>' {
@@ -337,15 +423,25 @@ fn clean_html_to_markdown(html: &str) -> String {
     }
 
     let mut lines = Vec::new();
+    let mut prev_blank = false;
     for line in cleaned.lines() {
         let trimmed = line.trim();
-        if !trimmed.is_empty() {
+        if trimmed.is_empty() {
+            if !lines.is_empty() && !prev_blank {
+                lines.push(String::new());
+                prev_blank = true;
+            }
+        } else {
             lines.push(trimmed.to_string());
+            prev_blank = false;
         }
+    }
+    while lines.last().map(|l| l.is_empty()).unwrap_or(false) {
+        lines.pop();
     }
 
     if lines.is_empty() {
-        "• Phiên bản mới của HoyuKey.".to_string()
+        "Phiên bản mới của HoyuKey.".to_string()
     } else {
         lines.join("\n")
     }
@@ -796,5 +892,20 @@ mod tests {
 
         let official = list.iter().find(|r| !r.is_prerelease).unwrap();
         assert_eq!(official.tag_name, "v0.9.0");
+    }
+
+    #[test]
+    fn test_extract_whats_new_markdown() {
+        let pre_body = "HoyuKey v1.2.0.1\n**Có gì mới?**\nfeat: hỗ trợ **WinGet**\n\n- Thêm nút Website\n\nPhiên bản được build tự động\nCommit: abc123\n\n| File | Nền tảng | Mô tả |\n| `HoyuKey_x64.exe` | Windows x64 | Chạy trực tiếp |";
+        assert_eq!(
+            extract_whats_new_markdown(pre_body),
+            "feat: hỗ trợ **WinGet**\n\n- Thêm nút Website"
+        );
+
+        let stable_body = "HoyuKey v1.2.1.0\n**Có gì mới?**\n- **v1.2.0.1**: Thêm hỗ trợ WinGet\n- **v1.2.0.2**: Sửa lỗi gõ dấu\n\nPhiên bản ổn định (tổng hợp từ v1.2.0.2)\n\n| File | Nền tảng | Mô tả |";
+        assert_eq!(
+            extract_whats_new_markdown(stable_body),
+            "- **v1.2.0.1**: Thêm hỗ trợ WinGet\n- **v1.2.0.2**: Sửa lỗi gõ dấu"
+        );
     }
 }
