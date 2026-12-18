@@ -256,7 +256,7 @@ static ALL_SEARCH_ITEMS: &[SearchSettingItem] = &[
         id: 24,
         title: "Tắt phím tắt tạm thời",
         desc: "Tự động tắt phím tắt chuyển đổi khi dùng các ứng dụng chỉ định",
-        category: "Nâng cao",
+        category: "Hệ thống & Phím tắt",
         keywords: "tat phim tat tam thoi pause shortcut disable shortcut game ung dung chi dinh",
         kind: SearchItemKind::Toggle,
     },
@@ -304,7 +304,7 @@ static ALL_SEARCH_ITEMS: &[SearchSettingItem] = &[
         id: 21,
         title: "Điều chỉnh RAM chạy nền",
         desc: "Em <3 RAM hãy cho em RAM~",
-        category: "Cài đặt HoyuKey",
+        category: "Nâng cao",
         keywords: "dieu chinh ram chay nen limit ram toi uu ram tiet kiem bo nho em yeu ram",
         kind: SearchItemKind::Toggle,
     },
@@ -1317,7 +1317,7 @@ unsafe extern "system" fn settings_wnd_proc(
                         return 0;
                     }
                 }
-            } else if page == 5 && PAUSE_SHORTCUT_INPUT_FOCUSED.load(Ordering::SeqCst) {
+            } else if page == 2 && PAUSE_SHORTCUT_INPUT_FOCUSED.load(Ordering::SeqCst) {
                 let ctrl = (GetKeyState(VK_CONTROL as i32) as u16 & 0x8000) != 0;
                 let vk = wparam as usize;
                 if ctrl && vk == 0x56 /* 'V' */ {
@@ -1559,7 +1559,7 @@ unsafe extern "system" fn settings_wnd_proc(
                         return 0;
                     }
                 }
-            } else if page == 5 && PAUSE_SHORTCUT_INPUT_FOCUSED.load(Ordering::SeqCst) {
+            } else if page == 2 && PAUSE_SHORTCUT_INPUT_FOCUSED.load(Ordering::SeqCst) {
                 let ch_code = wparam as u16;
                 let mut state = GLOBAL_STATE.lock().unwrap();
                 if ch_code == 0x08 { // Backspace
@@ -1709,21 +1709,11 @@ fn get_max_scroll_for_page(page: u8) -> i32 {
                 (total_bottom - 570).max(0)
             }
         }
-        1 => 428,
+        1 => 438,
         2 => {
-            let anim_p1 = SWITCH_KEY_ANIM.load(Ordering::SeqCst) as f32 / 1000.0;
-            let ease1 = 1.0 - (1.0 - anim_p1).powi(3);
-            let h1 = (68.0 + 54.0 * ease1).round() as i32;
-
-            let anim_p2 = RAM_LIMIT_ANIM.load(Ordering::SeqCst) as f32 / 1000.0;
-            let ease2 = 1.0 - (1.0 - anim_p2).powi(3);
-            let h2 = (70.0 + 82.0 * ease2).round() as i32;
-
-            let card2_y = 86 + h1 + 12;
-            let notif_card_y = card2_y + 76 + 14 + 22;
-            let card_ram_y = notif_card_y + 216 + 12;
-            let total_bottom = card_ram_y + h2 + 20;
-            (total_bottom - 576).max(0)
+            let (_, _, _, _, notif_card_y) = page2_metrics();
+            let total_bottom = notif_card_y + 216 + 24;
+            (total_bottom - 584).max(0)
         }
         3 => {
             let cl_h = CHANGELOG_CARD_HEIGHT.load(Ordering::SeqCst).max(96);
@@ -1735,12 +1725,12 @@ fn get_max_scroll_for_page(page: u8) -> i32 {
             let ease1 = 1.0 - (1.0 - anim_p1).powi(3);
             let h1 = (68.0 + 64.0 * ease1).round() as i32;
 
-            let anim_p2 = PAUSE_SHORTCUT_ANIM.load(Ordering::SeqCst) as f32 / 1000.0;
-            let ease2 = 1.0 - (1.0 - anim_p2).powi(3);
-            let h2 = (68.0 + 64.0 * ease2).round() as i32;
+            let anim_ram = RAM_LIMIT_ANIM.load(Ordering::SeqCst) as f32 / 1000.0;
+            let ease_ram = 1.0 - (1.0 - anim_ram).powi(3);
+            let h_ram = (70.0 + 82.0 * ease_ram).round() as i32;
 
-            let total_bottom = 86 + h1 + 14 + h2 + 14 + 68 + 14 + 68 + 24;
-            (total_bottom - 570).max(0)
+            let total_bottom = 86 + h1 + 14 + 68 + 14 + h_ram + 14 + 68 + 24;
+            (total_bottom - 584).max(0)
         }
         6 => {
             let count = GLOBAL_STATE.lock().unwrap().config.macros.len() as i32;
@@ -1761,6 +1751,18 @@ fn get_layout_metrics(w: i32) -> (i32, i32, i32, i32, i32, i32) {
     let right_ctrl = card_right - 20;
     let left_text = card_x + 20;
     (card_x, card_w, card_right, right_ctrl, left_text, margin_x)
+}
+
+fn page2_metrics() -> (f32, f32, i32, i32, i32) {
+    let anim_sw = SWITCH_KEY_ANIM.load(Ordering::SeqCst) as f32 / 1000.0;
+    let ease_sw = 1.0 - (1.0 - anim_sw).powi(3);
+    let anim_pause = PAUSE_SHORTCUT_ANIM.load(Ordering::SeqCst) as f32 / 1000.0;
+    let ease_pause = 1.0 - (1.0 - anim_pause).powi(3);
+    // Base (68) + tabs (54) + divider+pause row (70) + pause input box (52)
+    let card1_h = (68.0 + 124.0 * ease_sw + 52.0 * ease_sw * ease_pause).round() as i32;
+    let card2_y = 86 + card1_h + 12;
+    let notif_card_y = card2_y + 76 + 14 + 22;
+    (ease_sw, ease_pause, card1_h, card2_y, notif_card_y)
 }
 
 fn about_action_buttons_rect(card_x: i32, card_w: i32) -> (i32, i32, i32, i32, i32) {
@@ -1912,67 +1914,77 @@ fn get_hovered_item(x: i32, y: i32, client_w: i32, page: u8) -> i32 {
         let y_content = y + scroll_y;
 
         if page == 1 {
-            // Cài đặt đánh máy:
+            // Gõ tiếng Việt:
+            // Card 1: Kiểu gõ (Telex/VNI) + Bảng mã (Unicode/TCVN3/VNI)
             let tab_x = right_ctrl - 200;
             if x >= tab_x && x <= right_ctrl && y_content >= 95 && y_content <= 145 {
                 return 40;
             }
+            if x >= card_x + 20 && x <= right_ctrl && y_content >= 220 && y_content <= 260 {
+                return 48;
+            }
+            // Card 2: 6 tùy chọn gõ dấu (y = 318..746)
             if x >= right_ctrl - 52 && x <= right_ctrl {
-                if y_content >= 180 && y_content <= 224 {
+                if y_content >= 324 && y_content <= 368 {
                     return 41;
                 }
-                if y_content >= 252 && y_content <= 296 {
+                if y_content >= 396 && y_content <= 440 {
                     return 42;
                 }
-                if y_content >= 324 && y_content <= 368 {
+                if y_content >= 468 && y_content <= 512 {
                     return 43;
                 }
-                if y_content >= 396 && y_content <= 440 {
+                if y_content >= 540 && y_content <= 584 {
                     return 44;
                 }
-                if y_content >= 468 && y_content <= 512 {
+                if y_content >= 612 && y_content <= 656 {
                     return 45;
                 }
-                if y_content >= 540 && y_content <= 584 {
+                if y_content >= 684 && y_content <= 728 {
                     let state = GLOBAL_STATE.lock().unwrap();
                     if state.config.input_method == InputMethod::Telex {
                         return 47;
                     }
                 }
-            }
-            if x >= card_x + 20 && x <= right_ctrl && y_content >= 678 && y_content <= 724 {
-                return 48;
-            }
-            // Card 4: Hỗ trợ viết (gộp vào Gõ tiếng Việt, y = 774..988)
-            if x >= right_ctrl - 52 && x <= right_ctrl {
-                if y_content >= 784 && y_content <= 828 {
+                // Card 3: Hỗ trợ viết (y = 784..998)
+                if y_content >= 794 && y_content <= 838 {
                     return 61;
                 }
-                if y_content >= 856 && y_content <= 900 {
+                if y_content >= 866 && y_content <= 910 {
                     return 62;
                 }
-                if y_content >= 928 && y_content <= 972 {
+                if y_content >= 938 && y_content <= 982 {
                     return 63;
                 }
             }
         } else if page == 2 {
             // Hệ thống & Phím tắt:
-            let anim_sw = SWITCH_KEY_ANIM.load(Ordering::SeqCst) as f32 / 1000.0;
-            let ease_sw = 1.0 - (1.0 - anim_sw).powi(3);
-            let card1_h = (68.0 + 54.0 * ease_sw).round() as i32;
-            let card2_y = 86 + card1_h + 12;
-            let notif_card_y = card2_y + 76 + 14 + 22;
-            let card_ram_y = notif_card_y + 216 + 12;
+            let (ease_sw, ease_pause, _card1_h, card2_y, notif_card_y) = page2_metrics();
 
-            // Switch for Card 1 (Phím tắt chuyển đổi): ID 40
+            // Card 1: Phím tắt chuyển đổi + Tắt phím tắt tạm thời (nằm chung 1 card)
             if x >= right_ctrl - 52 && x <= right_ctrl && y_content >= 96 && y_content <= 140 {
                 return 40;
             }
 
             let sw_tab_x = card_x + 20;
             let sw_total_w = card_w - 40;
-            if ease_sw > 0.2 && x >= sw_tab_x && x <= sw_tab_x + sw_total_w && y_content >= 150 && y_content <= 194 {
-                return 46;
+            if ease_sw > 0.2 {
+                if x >= sw_tab_x && x <= sw_tab_x + sw_total_w && y_content >= 150 && y_content <= 194 {
+                    return 46;
+                }
+                // Tắt phím tắt tạm thời switch (y = 210..254)
+                if x >= right_ctrl - 52 && x <= right_ctrl && y_content >= 210 && y_content <= 254 {
+                    return 73;
+                }
+                // Ô nhập danh sách ứng dụng tạm dừng phím tắt (y = 268..308)
+                if ease_pause > 0.2
+                    && x >= sw_tab_x
+                    && x <= sw_tab_x + sw_total_w
+                    && y_content >= 268
+                    && y_content <= 308
+                {
+                    return 74;
+                }
             }
 
             // Card 2: Khởi động cùng Windows
@@ -1980,7 +1992,7 @@ fn get_hovered_item(x: i32, y: i32, client_w: i32, page: u8) -> i32 {
                 return 47;
             }
 
-            // Card Thông báo & Âm thanh
+            // Card 3: Thông báo & Âm thanh
             if x >= right_ctrl - 52 && x <= right_ctrl {
                 if y_content >= notif_card_y + 14 && y_content <= notif_card_y + 54 {
                     return 49; // Thông báo khởi động
@@ -1990,27 +2002,6 @@ fn get_hovered_item(x: i32, y: i32, client_w: i32, page: u8) -> i32 {
                 }
                 if y_content >= notif_card_y + 158 && y_content <= notif_card_y + 198 {
                     return 52; // Âm thanh khi chuyển ngôn ngữ
-                }
-            }
-
-            // Card RAM
-            if x >= right_ctrl - 52 && x <= right_ctrl && y_content >= card_ram_y + 14 && y_content <= card_ram_y + 54 {
-                return 48; // Điều chỉnh RAM chạy nền
-            }
-
-            let anim_p = RAM_LIMIT_ANIM.load(Ordering::SeqCst);
-            if anim_p > 200 {
-                let pill_y = card_ram_y + 72 + 30 + 8;
-                let pill_h = 32;
-                if y_content >= pill_y && y_content <= pill_y + pill_h {
-                    let total_w = card_w - 40;
-                    let btn_w = (total_w - 18) / 4;
-                    for idx in 0..4 {
-                        let bx = (card_x + 20) + idx as i32 * (btn_w + 6);
-                        if x >= bx && x <= bx + btn_w {
-                            return 481 + idx as i32;
-                        }
-                    }
                 }
             }
         } else if page == 3 {
@@ -2047,12 +2038,7 @@ fn get_hovered_item(x: i32, y: i32, client_w: i32, page: u8) -> i32 {
             }
         } else if page == 5 {
             // Nâng cao:
-            let (sw_key_enabled, _) = {
-                let state = GLOBAL_STATE.lock().unwrap();
-                (state.config.switch_key_enabled, state.config.pause_shortcut)
-            };
-
-            // Card 1 switch: Tương thích trình duyệt
+            // Card 1: Tương thích trình duyệt
             if x >= right_ctrl - 52 && x <= right_ctrl && y_content >= 96 && y_content <= 140 {
                 return 71;
             }
@@ -2072,33 +2058,38 @@ fn get_hovered_item(x: i32, y: i32, client_w: i32, page: u8) -> i32 {
             let card1_h = (68.0 + 64.0 * anim1_ease).round() as i32;
             let card2_y = 86 + card1_h + 14;
 
-            // Card 2 switch: Tắt phím tắt tạm thời (chỉ hover nếu switch_key_enabled)
-            if sw_key_enabled && x >= right_ctrl - 52 && x <= right_ctrl && y_content >= card2_y + 10 && y_content <= card2_y + 54 {
-                return 73;
+            // Card 2: Ghi nhớ trạng thái theo ứng dụng
+            if x >= right_ctrl - 52 && x <= right_ctrl && y_content >= card2_y + 10 && y_content <= card2_y + 54 {
+                return 75;
             }
 
-            let input2_anim = PAUSE_SHORTCUT_ANIM.load(Ordering::SeqCst);
-            if sw_key_enabled && input2_anim > 200 {
-                let box_x = card_x + 20;
-                let box_w = card_w - 40;
-                let box_y = card2_y + 72;
-                let box_h = 42;
-                if x >= box_x && x <= box_x + box_w && y_content >= box_y && y_content <= box_y + box_h {
-                    return 74;
+            // Card 3: Điều chỉnh RAM chạy nền
+            let card_ram_y = card2_y + 68 + 14;
+            if x >= right_ctrl - 52 && x <= right_ctrl && y_content >= card_ram_y + 14 && y_content <= card_ram_y + 54 {
+                return 48;
+            }
+            let anim_ram_raw = RAM_LIMIT_ANIM.load(Ordering::SeqCst);
+            if anim_ram_raw > 200 {
+                let pill_y = card_ram_y + 72 + 30 + 8;
+                let pill_h = 32;
+                if y_content >= pill_y && y_content <= pill_y + pill_h {
+                    let total_w = card_w - 40;
+                    let btn_w = (total_w - 18) / 4;
+                    for idx in 0..4 {
+                        let bx = (card_x + 20) + idx as i32 * (btn_w + 6);
+                        if x >= bx && x <= bx + btn_w {
+                            return 481 + idx as i32;
+                        }
+                    }
                 }
             }
 
-            let anim2_p = PAUSE_SHORTCUT_ANIM.load(Ordering::SeqCst) as f32 / 1000.0;
-            let anim2_ease = 1.0 - (1.0 - anim2_p).powi(3);
-            let card2_h = (68.0 + 64.0 * anim2_ease).round() as i32;
-            let card3_y = card2_y + card2_h + 14;
+            let anim_ram_p = anim_ram_raw as f32 / 1000.0;
+            let anim_ram_ease = 1.0 - (1.0 - anim_ram_p).powi(3);
+            let card_ram_h = (70.0 + 82.0 * anim_ram_ease).round() as i32;
 
-            // Card 3 switch: Ghi nhớ trạng thái theo ứng dụng
-            if x >= right_ctrl - 52 && x <= right_ctrl && y_content >= card3_y + 10 && y_content <= card3_y + 54 {
-                return 75;
-            }
-            // Card 4 switch: Chế độ nerd
-            let card4_y = card3_y + 68 + 14;
+            // Card 4: Chế độ nerd
+            let card4_y = card_ram_y + card_ram_h + 14;
             if x >= right_ctrl - 52 && x <= right_ctrl && y_content >= card4_y + 10 && y_content <= card4_y + 54 {
                 return 76;
             }
@@ -2373,6 +2364,7 @@ fn handle_mouse_click(hwnd: HWND, x: i32, y: i32, client_w: i32) {
         let mut changed = false;
 
         if page == 1 {
+            // Card 1: Kiểu gõ chính (y = 95..145) + Bảng mã (y = 220..260)
             let tab_x = right_ctrl - 200;
             if y_content >= 95 && y_content <= 145 {
                 if x >= tab_x && x <= tab_x + 96 {
@@ -2389,34 +2381,10 @@ fn handle_mouse_click(hwnd: HWND, x: i32, y: i32, client_w: i32) {
                 }
             }
 
-            if x >= right_ctrl - 52 && x <= right_ctrl {
-                if y_content >= 180 && y_content <= 224 {
-                    state.config.modern_tone = !state.config.modern_tone;
-                    changed = true;
-                } else if y_content >= 252 && y_content <= 296 {
-                    state.config.free_marking = !state.config.free_marking;
-                    changed = true;
-                } else if y_content >= 324 && y_content <= 368 {
-                    state.config.modify_tone_in_word = !state.config.modify_tone_in_word;
-                    changed = true;
-                } else if y_content >= 396 && y_content <= 440 {
-                    state.config.smart_english = !state.config.smart_english;
-                    changed = true;
-                } else if y_content >= 468 && y_content <= 512 {
-                    state.config.auto_restore = !state.config.auto_restore;
-                    changed = true;
-                } else if y_content >= 540 && y_content <= 584 {
-                    if state.config.input_method == InputMethod::Telex {
-                        state.config.simple_telex = !state.config.simple_telex;
-                        changed = true;
-                    }
-
-                }
-            }
             let left_text = card_x + 20;
             let cs_total_w = card_w - 40;
             let cs_tab_w = (cs_total_w - 8) / 3;
-            if y_content >= 678 && y_content <= 724 && x >= left_text && x <= left_text + cs_total_w {
+            if y_content >= 220 && y_content <= 260 && x >= left_text && x <= left_text + cs_total_w {
                 let rel_x = x - (left_text + 4);
                 if rel_x < cs_tab_w {
                     if state.config.charset != Charset::Unicode {
@@ -2433,26 +2401,45 @@ fn handle_mouse_click(hwnd: HWND, x: i32, y: i32, client_w: i32) {
                     changed = true;
                 }
             }
-            // Card 4: Hỗ trợ viết (gộp vào Gõ tiếng Việt)
+
+            // Card 2 (6 tùy chọn gõ dấu) & Card 3 (Hỗ trợ viết)
             if x >= right_ctrl - 52 && x <= right_ctrl {
-                if y_content >= 784 && y_content <= 828 {
+                if y_content >= 324 && y_content <= 368 {
+                    state.config.modern_tone = !state.config.modern_tone;
+                    changed = true;
+                } else if y_content >= 396 && y_content <= 440 {
+                    state.config.free_marking = !state.config.free_marking;
+                    changed = true;
+                } else if y_content >= 468 && y_content <= 512 {
+                    state.config.modify_tone_in_word = !state.config.modify_tone_in_word;
+                    changed = true;
+                } else if y_content >= 540 && y_content <= 584 {
+                    state.config.smart_english = !state.config.smart_english;
+                    changed = true;
+                } else if y_content >= 612 && y_content <= 656 {
+                    state.config.auto_restore = !state.config.auto_restore;
+                    changed = true;
+                } else if y_content >= 684 && y_content <= 728 {
+                    if state.config.input_method == InputMethod::Telex {
+                        state.config.simple_telex = !state.config.simple_telex;
+                        changed = true;
+                    }
+                } else if y_content >= 794 && y_content <= 838 {
                     state.config.auto_caps_line = !state.config.auto_caps_line;
                     changed = true;
-                } else if y_content >= 856 && y_content <= 900 {
+                } else if y_content >= 866 && y_content <= 910 {
                     state.config.auto_caps_sentence = !state.config.auto_caps_sentence;
                     changed = true;
-                } else if y_content >= 928 && y_content <= 972 {
+                } else if y_content >= 938 && y_content <= 982 {
                     state.config.auto_period_enter = !state.config.auto_period_enter;
                     changed = true;
                 }
             }
         } else if page == 2 {
-            let anim_sw = SWITCH_KEY_ANIM.load(Ordering::SeqCst) as f32 / 1000.0;
-            let ease_sw = 1.0 - (1.0 - anim_sw).powi(3);
-            let card1_h = (68.0 + 54.0 * ease_sw).round() as i32;
-            let card2_y = 86 + card1_h + 12;
-            let notif_card_y = card2_y + 76 + 14 + 22;
-            let card_ram_y = notif_card_y + 216 + 12;
+            let (ease_sw, ease_pause, _card1_h, card2_y, notif_card_y) = page2_metrics();
+            let sw_tab_x = card_x + 20;
+            let sw_total_w = card_w - 40;
+            let mut clicked_pause_box = false;
 
             // 1. Công tắc Bật/Tắt phím tắt chuyển đổi (y = 96..140)
             if x >= right_ctrl - 52 && x <= right_ctrl && y_content >= 96 && y_content <= 140 {
@@ -2465,8 +2452,6 @@ fn handle_mouse_click(hwnd: HWND, x: i32, y: i32, client_w: i32) {
                 }
                 changed = true;
             } else if ease_sw > 0.2 && y_content >= 150 && y_content <= 194 {
-                let sw_tab_x = card_x + 20;
-                let sw_total_w = card_w - 40;
                 let sw_tab_w = (sw_total_w - 8) / 2;
                 if x >= sw_tab_x && x <= sw_tab_x + sw_tab_w + 4 {
                     if state.config.switch_key != SwitchKey::CtrlShift {
@@ -2479,6 +2464,26 @@ fn handle_mouse_click(hwnd: HWND, x: i32, y: i32, client_w: i32) {
                         changed = true;
                     }
                 }
+            } else if ease_sw > 0.2
+                && state.config.switch_key_enabled
+                && x >= right_ctrl - 52
+                && x <= right_ctrl
+                && y_content >= 210
+                && y_content <= 254
+            {
+                state.config.pause_shortcut = !state.config.pause_shortcut;
+                changed = true;
+            } else if ease_sw > 0.2
+                && ease_pause > 0.2
+                && state.config.switch_key_enabled
+                && x >= sw_tab_x
+                && x <= sw_tab_x + sw_total_w
+                && y_content >= 268
+                && y_content <= 308
+            {
+                PAUSE_SHORTCUT_INPUT_FOCUSED.store(true, Ordering::SeqCst);
+                clicked_pause_box = true;
+                unsafe { InvalidateRect(hwnd, null_mut(), 0); }
             } else if x >= right_ctrl - 52 && x <= right_ctrl && y_content >= card2_y + 14 && y_content <= card2_y + 54 {
                 let new_val = !state.config.start_with_windows;
                 state.config.start_with_windows = new_val;
@@ -2493,31 +2498,11 @@ fn handle_mouse_click(hwnd: HWND, x: i32, y: i32, client_w: i32) {
             } else if x >= right_ctrl - 52 && x <= right_ctrl && y_content >= notif_card_y + 158 && y_content <= notif_card_y + 198 {
                 state.config.beep_on_toggle = !state.config.beep_on_toggle;
                 changed = true;
-            } else if x >= right_ctrl - 52 && x <= right_ctrl && y_content >= card_ram_y + 14 && y_content <= card_ram_y + 54 {
-                state.config.limit_ram = !state.config.limit_ram;
-                crate::apply_ram_limiter(&state.config);
-                changed = true;
-            } else {
-                let anim_p = RAM_LIMIT_ANIM.load(Ordering::SeqCst);
-                if anim_p > 200 {
-                    let pill_y = card_ram_y + 72 + 30 + 8;
-                    let pill_h = 32;
-                    if y_content >= pill_y && y_content <= pill_y + pill_h {
-                        let total_w = card_w - 40;
-                        let btn_w = (total_w - 18) / 4;
-                        let presets = [0, 1, 2, 4];
-                        for (idx, &mb) in presets.iter().enumerate() {
-                            let bx = (card_x + 20) + idx as i32 * (btn_w + 6);
-                            if x >= bx && x <= bx + btn_w {
-                                if state.config.max_ram_mb != mb {
-                                    state.config.max_ram_mb = mb;
-                                    crate::apply_ram_limiter(&state.config);
-                                    changed = true;
-                                }
-                                break;
-                            }
-                        }
-                    }
+            }
+
+            if !clicked_pause_box {
+                if PAUSE_SHORTCUT_INPUT_FOCUSED.swap(false, Ordering::SeqCst) {
+                    unsafe { InvalidateRect(hwnd, null_mut(), 0); }
                 }
             }
         } else if page == 3 {
@@ -2563,19 +2548,19 @@ fn handle_mouse_click(hwnd: HWND, x: i32, y: i32, client_w: i32) {
             let anim1_ease = 1.0 - (1.0 - anim1_p).powi(3);
             let card1_h = (68.0 + 64.0 * anim1_ease).round() as i32;
             let card2_y = 86 + card1_h + 14;
+            let card_ram_y = card2_y + 68 + 14;
 
-            let anim2_p = PAUSE_SHORTCUT_ANIM.load(Ordering::SeqCst) as f32 / 1000.0;
-            let anim2_ease = 1.0 - (1.0 - anim2_p).powi(3);
-            let card2_h = (68.0 + 64.0 * anim2_ease).round() as i32;
-            let card3_y = card2_y + card2_h + 14;
+            let anim_ram_raw = RAM_LIMIT_ANIM.load(Ordering::SeqCst);
+            let anim_ram_p = anim_ram_raw as f32 / 1000.0;
+            let anim_ram_ease = 1.0 - (1.0 - anim_ram_p).powi(3);
+            let card_ram_h = (70.0 + 82.0 * anim_ram_ease).round() as i32;
+            let card4_y = card_ram_y + card_ram_h + 14;
 
             let box_x = card_x + 20;
             let box_w = card_w - 40;
-
             let mut clicked_browser_box = false;
-            let mut clicked_pause_box = false;
 
-            // Card 1 switch: Tương thích trình duyệt
+            // Card 1: Tương thích trình duyệt
             if x >= right_ctrl - 52 && x <= right_ctrl && y_content >= 96 && y_content <= 140 {
                 state.config.browser_compatibility = !state.config.browser_compatibility;
                 changed = true;
@@ -2583,21 +2568,32 @@ fn handle_mouse_click(hwnd: HWND, x: i32, y: i32, client_w: i32) {
                 BROWSER_INPUT_FOCUSED.store(true, Ordering::SeqCst);
                 clicked_browser_box = true;
                 unsafe { InvalidateRect(hwnd, null_mut(), 0); }
-            } else if state.config.switch_key_enabled && x >= right_ctrl - 52 && x <= right_ctrl && y_content >= card2_y + 10 && y_content <= card2_y + 54 {
-                // Card 2 switch: Tắt phím tắt tạm thời (chỉ cho phép click khi switch_key_enabled)
-                state.config.pause_shortcut = !state.config.pause_shortcut;
-                changed = true;
-            } else if state.config.switch_key_enabled && PAUSE_SHORTCUT_ANIM.load(Ordering::SeqCst) > 200 && x >= box_x && x <= box_x + box_w && y_content >= card2_y + 72 && y_content <= card2_y + 114 {
-                // Card 2 input box
-                PAUSE_SHORTCUT_INPUT_FOCUSED.store(true, Ordering::SeqCst);
-                clicked_pause_box = true;
-                unsafe { InvalidateRect(hwnd, null_mut(), 0); }
-            } else if x >= right_ctrl - 52 && x <= right_ctrl && y_content >= card3_y + 10 && y_content <= card3_y + 54 {
-                // Card 3 switch: Ghi nhớ trạng thái theo ứng dụng
+            } else if x >= right_ctrl - 52 && x <= right_ctrl && y_content >= card2_y + 10 && y_content <= card2_y + 54 {
+                // Card 2: Ghi nhớ trạng thái theo ứng dụng
                 state.config.remember_app_state = !state.config.remember_app_state;
                 changed = true;
-            } else if x >= right_ctrl - 52 && x <= right_ctrl && y_content >= card3_y + 68 + 14 + 10 && y_content <= card3_y + 68 + 14 + 54 {
-                // Card 4 switch: Chế độ nerd
+            } else if x >= right_ctrl - 52 && x <= right_ctrl && y_content >= card_ram_y + 14 && y_content <= card_ram_y + 54 {
+                // Card 3: Điều chỉnh RAM chạy nền
+                state.config.limit_ram = !state.config.limit_ram;
+                crate::apply_ram_limiter(&state.config);
+                changed = true;
+            } else if anim_ram_raw > 200 && y_content >= card_ram_y + 72 + 30 + 8 && y_content <= card_ram_y + 72 + 30 + 8 + 32 {
+                let total_w = card_w - 40;
+                let btn_w = (total_w - 18) / 4;
+                let presets = [0, 1, 2, 4];
+                for (idx, &mb) in presets.iter().enumerate() {
+                    let bx = (card_x + 20) + idx as i32 * (btn_w + 6);
+                    if x >= bx && x <= bx + btn_w {
+                        if state.config.max_ram_mb != mb {
+                            state.config.max_ram_mb = mb;
+                            crate::apply_ram_limiter(&state.config);
+                            changed = true;
+                        }
+                        break;
+                    }
+                }
+            } else if x >= right_ctrl - 52 && x <= right_ctrl && y_content >= card4_y + 10 && y_content <= card4_y + 54 {
+                // Card 4: Chế độ nerd
                 state.config.nerd_mode = !state.config.nerd_mode;
                 crate::NERD_MODE_ENABLED.store(state.config.nerd_mode, Ordering::Relaxed);
                 changed = true;
@@ -2605,11 +2601,6 @@ fn handle_mouse_click(hwnd: HWND, x: i32, y: i32, client_w: i32) {
 
             if !clicked_browser_box {
                 if BROWSER_INPUT_FOCUSED.swap(false, Ordering::SeqCst) {
-                    unsafe { InvalidateRect(hwnd, null_mut(), 0); }
-                }
-            }
-            if !clicked_pause_box {
-                if PAUSE_SHORTCUT_INPUT_FOCUSED.swap(false, Ordering::SeqCst) {
                     unsafe { InvalidateRect(hwnd, null_mut(), 0); }
                 }
             }
@@ -3353,25 +3344,7 @@ unsafe fn render_page_elements(
                 "Tiếng Việt đang tắt"
             };
             draw_gdip_text(graphics, font_bold, status_str, text_x, status_y + 13, ARGB_TEXT_PRIMARY, false);
-            draw_gdip_text(graphics, font_desc, "Bấm để đổi hoặc dùng phím tắt", text_x, status_y + 37, ARGB_TEXT_MUTED, false);
-
-            // Pill tóm tắt Kiểu gõ · Bảng mã ở góc phải card trạng thái
-            let method_str = match config.input_method {
-                InputMethod::Telex => "Telex",
-                InputMethod::Vni => "VNI",
-            };
-            let charset_str = match config.charset {
-                Charset::Unicode => "Unicode",
-                Charset::Tcvn3 => "TCVN3",
-                Charset::VniWindows => "VNI",
-            };
-            let badge_text = format!("{} · {}", method_str, charset_str);
-            let badge_w = (measure_gdip_text_width(graphics, font_section, &badge_text).ceil() as i32 + 18).max(86);
-            let badge_h = 26;
-            let badge_x = right_ctrl - badge_w;
-            let badge_y = status_y + (68 - badge_h) / 2;
-            gdiplus_draw_rounded_card(graphics, badge_x, badge_y, badge_w, badge_h, 13, ARGB_PILL_TRACK, ARGB_CARD_BORDER, 1.0);
-            draw_gdip_text_centered(graphics, font_section, &badge_text, badge_x, badge_y, badge_w, badge_h, ARGB_TEXT_MUTED);
+            draw_gdip_text(graphics, font_desc, "Bấm để đổi chế độ hoặc dùng phím tắt", text_x, status_y + 37, ARGB_TEXT_MUTED, false);
 
             // 4. Nhóm TIỆN ÍCH (2 cột nằm ngang: Gõ tắt | Chuyển mã)
             draw_gdip_text(graphics, font_section, "TIỆN ÍCH", card_x + 4, 196 - sy + home_anim_y, ARGB_STATUS_MUTED, false);
@@ -3417,9 +3390,9 @@ unsafe fn render_page_elements(
             gdiplus_draw_rounded_card(graphics, card_x, group_y, card_w, row_h * 4, 10, ARGB_CARD_BG, ARGB_CARD_BORDER, 1.0);
 
             let rows: [(i32, &str, &str, u8); 4] = [
-                (11, "Gõ tiếng Việt", "Kiểu gõ, bỏ dấu, hỗ trợ viết", 0),
-                (12, "Hệ thống & Phím tắt", "Khởi động, phím tắt, âm báo, RAM", 1),
-                (15, "Nâng cao", "Trình duyệt, theo ứng dụng, chế độ nerd", 2),
+                (11, "Gõ tiếng Việt", "Kiểu gõ, bảng mã, bỏ dấu, hỗ trợ viết", 0),
+                (12, "Hệ thống & Phím tắt", "Phím tắt, khởi động, thông báo, âm báo", 1),
+                (15, "Nâng cao", "Trình duyệt, theo ứng dụng, RAM, nerd", 2),
                 (13, "Giới thiệu & Cập nhật", "Phiên bản, kiểm tra cập nhật, nhật ký", 3),
             ];
 
@@ -3523,8 +3496,8 @@ unsafe fn render_page_elements(
         // 📱 CÁC TRANG CON (SUBPAGES) - CÁC THÀNH PHẦN CUỘN NẰM PHÍA SAU
         // ========================================================
         if page == 1 {
-            // Card 1: Kiểu gõ chính (y = 86..162, cao 76px)
-            gdiplus_draw_rounded_card(graphics, card_x, 86 - sy, card_w, 76, 10, ARGB_CARD_BG, ARGB_CARD_BORDER, 1.0);
+            // Card 1: Cơ bản — Kiểu gõ chính + Bảng mã (y = 86..280, cao 194px)
+            gdiplus_draw_rounded_card(graphics, card_x, 86 - sy, card_w, 194, 10, ARGB_CARD_BG, ARGB_CARD_BORDER, 1.0);
             draw_gdip_text(graphics, font_bold, "Kiểu gõ chính", left_text, 99 - sy, ARGB_TEXT_PRIMARY, false);
             draw_gdip_text(graphics, font_desc, "Telex hoặc VNI", left_text, 125 - sy, ARGB_TEXT_MUTED, false);
 
@@ -3542,62 +3515,10 @@ unsafe fn render_page_elements(
                 255,
             );
 
-            // Card 2: 6 Tùy chọn đánh máy thông minh (y = 174..602, cao 428px)
-            gdiplus_draw_rounded_card(graphics, card_x, 174 - sy, card_w, 428, 10, ARGB_CARD_BG, ARGB_CARD_BORDER, 1.0);
+            gdiplus_draw_line(graphics, left_text, 156 - sy, right_ctrl, 156 - sy, ARGB_DIVIDER, 1.0);
 
-            // 1. Bỏ dấu kiểu mới
-            draw_gdip_text(graphics, font_bold, "Bỏ dấu kiểu mới", left_text, 188 - sy, ARGB_TEXT_PRIMARY, false);
-            draw_gdip_text(graphics, font_desc, "Đặt dấu ở âm thứ hai (hòa, thúy thay vì hoà, thuý)", left_text, 212 - sy, ARGB_TEXT_MUTED, false);
-            let tone_progress = MODERN_TONE_PROGRESS.load(Ordering::SeqCst) as f32 / 1000.0;
-            draw_animated_switch(graphics, right_ctrl - 50, 194 - sy, tone_progress);
-
-            gdiplus_draw_line(graphics, left_text, 246 - sy, right_ctrl, 246 - sy, ARGB_DIVIDER, 1.0);
-
-            // 2. Bỏ dấu tự do
-            draw_gdip_text(graphics, font_bold, "Bỏ dấu tự do", left_text, 260 - sy, ARGB_TEXT_PRIMARY, false);
-            draw_gdip_text(graphics, font_desc, "Gõ dấu hoặc thêm mũ ở bất kỳ vị trí nào trong từ", left_text, 284 - sy, ARGB_TEXT_MUTED, false);
-            let free_marking_progress = FREE_MARKING_PROGRESS.load(Ordering::SeqCst) as f32 / 1000.0;
-            draw_animated_switch(graphics, right_ctrl - 50, 266 - sy, free_marking_progress);
-
-            gdiplus_draw_line(graphics, left_text, 318 - sy, right_ctrl, 318 - sy, ARGB_DIVIDER, 1.0);
-
-            // 3. Tự chỉnh dấu khi sửa từ
-            draw_gdip_text(graphics, font_bold, "Tự chỉnh dấu khi sửa từ", left_text, 332 - sy, ARGB_TEXT_PRIMARY, false);
-            draw_gdip_text(graphics, font_desc, "Tự động đổi vị trí dấu khi chèn ký tự vào giữa từ", left_text, 356 - sy, ARGB_TEXT_MUTED, false);
-            let modify_progress = MODIFY_TONE_PROGRESS.load(Ordering::SeqCst) as f32 / 1000.0;
-            draw_animated_switch(graphics, right_ctrl - 50, 338 - sy, modify_progress);
-
-            gdiplus_draw_line(graphics, left_text, 390 - sy, right_ctrl, 390 - sy, ARGB_DIVIDER, 1.0);
-
-            // 4. Nhận diện tiếng Anh
-            draw_gdip_text(graphics, font_bold, "Nhận diện tiếng Anh", left_text, 404 - sy, ARGB_TEXT_PRIMARY, false);
-            draw_gdip_text(graphics, font_desc, "Giữ nguyên từ tiếng Anh thông dụng (file, fix, link, game)", left_text, 428 - sy, ARGB_TEXT_MUTED, false);
-            let smart_english_progress = SMART_ENGLISH_PROGRESS.load(Ordering::SeqCst) as f32 / 1000.0;
-            draw_animated_switch(graphics, right_ctrl - 50, 410 - sy, smart_english_progress);
-
-            gdiplus_draw_line(graphics, left_text, 462 - sy, right_ctrl, 462 - sy, ARGB_DIVIDER, 1.0);
-
-            // 5. Khôi phục phím khi gõ sai
-            draw_gdip_text(graphics, font_bold, "Khôi phục phím khi gõ sai", left_text, 476 - sy, ARGB_TEXT_PRIMARY, false);
-            draw_gdip_text(graphics, font_desc, "Hoàn lại ký tự ban đầu khi nhập từ không hợp lệ", left_text, 500 - sy, ARGB_TEXT_MUTED, false);
-            let restore_progress = AUTO_RESTORE_PROGRESS.load(Ordering::SeqCst) as f32 / 1000.0;
-            draw_animated_switch(graphics, right_ctrl - 50, 482 - sy, restore_progress);
-
-            gdiplus_draw_line(graphics, left_text, 534 - sy, right_ctrl, 534 - sy, ARGB_DIVIDER, 1.0);
-
-            // 6. Telex giản lược (mặc định tắt, tự động disable khi chọn VNI)
-            let is_vni = config.input_method == InputMethod::Vni;
-            let telex_title_color = if is_vni { ARGB_STATUS_MUTED } else { ARGB_TEXT_PRIMARY };
-            let telex_desc_color = if is_vni { 0x50808080 } else { ARGB_TEXT_MUTED };
-            draw_gdip_text(graphics, font_bold, "Telex giản lược", left_text, 548 - sy, telex_title_color, false);
-            draw_gdip_text(graphics, font_desc, "Không hoàn tác dấu, phím w đứng riêng ra chữ w", left_text, 572 - sy, telex_desc_color, false);
-            let simple_progress = if is_vni { 0.0 } else { SIMPLE_TELEX_PROGRESS.load(Ordering::SeqCst) as f32 / 1000.0 };
-            draw_animated_switch(graphics, right_ctrl - 50, 554 - sy, simple_progress);
-
-            // Card 3: Bảng mã (y = 614..736, cao 122px - đặt 3 tab xuống dòng riêng cho thoáng)
-            gdiplus_draw_rounded_card(graphics, card_x, 614 - sy, card_w, 122, 10, ARGB_CARD_BG, ARGB_CARD_BORDER, 1.0);
-            draw_gdip_text(graphics, font_bold, "Bảng mã", left_text, 626 - sy, ARGB_TEXT_PRIMARY, false);
-            draw_gdip_text(graphics, font_desc, "Chọn bảng mã xuất ký tự", left_text, 650 - sy, ARGB_TEXT_MUTED, false);
+            draw_gdip_text(graphics, font_bold, "Bảng mã", left_text, 168 - sy, ARGB_TEXT_PRIMARY, false);
+            draw_gdip_text(graphics, font_desc, "Chọn bảng mã xuất ký tự", left_text, 192 - sy, ARGB_TEXT_MUTED, false);
 
             let charset_progress = CHARSET_PROGRESS.load(Ordering::SeqCst) as f32 / 1000.0;
             let cs_total_w = card_w - 40;
@@ -3605,7 +3526,7 @@ unsafe fn render_page_elements(
             draw_animated_tabs(
                 graphics,
                 left_text,
-                680 - sy,
+                222 - sy,
                 &["Unicode", "TCVN3", "VNI-Windows"],
                 cs_tab_w,
                 34,
@@ -3615,39 +3536,92 @@ unsafe fn render_page_elements(
                 255,
             );
 
-            // Mục nhỏ "HỖ TRỢ VIẾT" (gộp vào Gõ tiếng Việt)
-            draw_gdip_text(graphics, font_section, "HỖ TRỢ VIẾT", card_x + 4, 752 - sy, ARGB_STATUS_MUTED, false);
+            // Mục nhỏ "TÙY CHỌN GÕ DẤU"
+            draw_gdip_text(graphics, font_section, "TÙY CHỌN GÕ DẤU", card_x + 4, 296 - sy, ARGB_STATUS_MUTED, false);
 
-            // Card 4: 3 tùy chọn hỗ trợ viết (y = 774..988, cao 214px)
-            gdiplus_draw_rounded_card(graphics, card_x, 774 - sy, card_w, 214, 10, ARGB_CARD_BG, ARGB_CARD_BORDER, 1.0);
+            // Card 2: 6 Tùy chọn đánh máy thông minh (y = 318..746, cao 428px)
+            gdiplus_draw_rounded_card(graphics, card_x, 318 - sy, card_w, 428, 10, ARGB_CARD_BG, ARGB_CARD_BORDER, 1.0);
+
+            // 1. Bỏ dấu kiểu mới
+            draw_gdip_text(graphics, font_bold, "Bỏ dấu kiểu mới", left_text, 332 - sy, ARGB_TEXT_PRIMARY, false);
+            draw_gdip_text(graphics, font_desc, "Đặt dấu ở âm thứ hai (hòa, thúy thay vì hoà, thuý)", left_text, 356 - sy, ARGB_TEXT_MUTED, false);
+            let tone_progress = MODERN_TONE_PROGRESS.load(Ordering::SeqCst) as f32 / 1000.0;
+            draw_animated_switch(graphics, right_ctrl - 50, 338 - sy, tone_progress);
+
+            gdiplus_draw_line(graphics, left_text, 390 - sy, right_ctrl, 390 - sy, ARGB_DIVIDER, 1.0);
+
+            // 2. Bỏ dấu tự do
+            draw_gdip_text(graphics, font_bold, "Bỏ dấu tự do", left_text, 404 - sy, ARGB_TEXT_PRIMARY, false);
+            draw_gdip_text(graphics, font_desc, "Gõ dấu hoặc thêm mũ ở bất kỳ vị trí nào trong từ", left_text, 428 - sy, ARGB_TEXT_MUTED, false);
+            let free_marking_progress = FREE_MARKING_PROGRESS.load(Ordering::SeqCst) as f32 / 1000.0;
+            draw_animated_switch(graphics, right_ctrl - 50, 410 - sy, free_marking_progress);
+
+            gdiplus_draw_line(graphics, left_text, 462 - sy, right_ctrl, 462 - sy, ARGB_DIVIDER, 1.0);
+
+            // 3. Tự chỉnh dấu khi sửa từ
+            draw_gdip_text(graphics, font_bold, "Tự chỉnh dấu khi sửa từ", left_text, 476 - sy, ARGB_TEXT_PRIMARY, false);
+            draw_gdip_text(graphics, font_desc, "Tự động đổi vị trí dấu khi chèn ký tự vào giữa từ", left_text, 500 - sy, ARGB_TEXT_MUTED, false);
+            let modify_progress = MODIFY_TONE_PROGRESS.load(Ordering::SeqCst) as f32 / 1000.0;
+            draw_animated_switch(graphics, right_ctrl - 50, 482 - sy, modify_progress);
+
+            gdiplus_draw_line(graphics, left_text, 534 - sy, right_ctrl, 534 - sy, ARGB_DIVIDER, 1.0);
+
+            // 4. Nhận diện tiếng Anh
+            draw_gdip_text(graphics, font_bold, "Nhận diện tiếng Anh", left_text, 548 - sy, ARGB_TEXT_PRIMARY, false);
+            draw_gdip_text(graphics, font_desc, "Giữ nguyên từ tiếng Anh thông dụng (file, fix, link, game)", left_text, 572 - sy, ARGB_TEXT_MUTED, false);
+            let smart_english_progress = SMART_ENGLISH_PROGRESS.load(Ordering::SeqCst) as f32 / 1000.0;
+            draw_animated_switch(graphics, right_ctrl - 50, 554 - sy, smart_english_progress);
+
+            gdiplus_draw_line(graphics, left_text, 606 - sy, right_ctrl, 606 - sy, ARGB_DIVIDER, 1.0);
+
+            // 5. Khôi phục phím khi gõ sai
+            draw_gdip_text(graphics, font_bold, "Khôi phục phím khi gõ sai", left_text, 620 - sy, ARGB_TEXT_PRIMARY, false);
+            draw_gdip_text(graphics, font_desc, "Hoàn lại ký tự ban đầu khi nhập từ không hợp lệ", left_text, 644 - sy, ARGB_TEXT_MUTED, false);
+            let restore_progress = AUTO_RESTORE_PROGRESS.load(Ordering::SeqCst) as f32 / 1000.0;
+            draw_animated_switch(graphics, right_ctrl - 50, 626 - sy, restore_progress);
+
+            gdiplus_draw_line(graphics, left_text, 678 - sy, right_ctrl, 678 - sy, ARGB_DIVIDER, 1.0);
+
+            // 6. Telex giản lược (mặc định tắt, tự động disable khi chọn VNI)
+            let is_vni = config.input_method == InputMethod::Vni;
+            let telex_title_color = if is_vni { ARGB_STATUS_MUTED } else { ARGB_TEXT_PRIMARY };
+            let telex_desc_color = if is_vni { 0x50808080 } else { ARGB_TEXT_MUTED };
+            draw_gdip_text(graphics, font_bold, "Telex giản lược", left_text, 692 - sy, telex_title_color, false);
+            draw_gdip_text(graphics, font_desc, "Không hoàn tác dấu, phím w đứng riêng ra chữ w", left_text, 716 - sy, telex_desc_color, false);
+            let simple_progress = if is_vni { 0.0 } else { SIMPLE_TELEX_PROGRESS.load(Ordering::SeqCst) as f32 / 1000.0 };
+            draw_animated_switch(graphics, right_ctrl - 50, 698 - sy, simple_progress);
+
+            // Mục nhỏ "HỖ TRỢ VIẾT"
+            draw_gdip_text(graphics, font_section, "HỖ TRỢ VIẾT", card_x + 4, 762 - sy, ARGB_STATUS_MUTED, false);
+
+            // Card 3: 3 tùy chọn hỗ trợ viết (y = 784..998, cao 214px)
+            gdiplus_draw_rounded_card(graphics, card_x, 784 - sy, card_w, 214, 10, ARGB_CARD_BG, ARGB_CARD_BORDER, 1.0);
 
             // 1. Tự động viết hoa đầu dòng
-            draw_gdip_text(graphics, font_bold, "Tự động viết hoa đầu dòng", left_text, 788 - sy, ARGB_TEXT_PRIMARY, false);
-            draw_gdip_text(graphics, font_desc, "Viết hoa chữ cái đầu tiên khi mở đầu dòng mới", left_text, 812 - sy, ARGB_TEXT_MUTED, false);
+            draw_gdip_text(graphics, font_bold, "Tự động viết hoa đầu dòng", left_text, 798 - sy, ARGB_TEXT_PRIMARY, false);
+            draw_gdip_text(graphics, font_desc, "Viết hoa chữ cái đầu tiên khi mở đầu dòng mới", left_text, 822 - sy, ARGB_TEXT_MUTED, false);
             let caps_line_p = AUTO_CAPS_LINE_PROGRESS.load(Ordering::SeqCst) as f32 / 1000.0;
-            draw_animated_switch(graphics, right_ctrl - 50, 794 - sy, caps_line_p);
+            draw_animated_switch(graphics, right_ctrl - 50, 804 - sy, caps_line_p);
 
-            gdiplus_draw_line(graphics, left_text, 846 - sy, right_ctrl, 846 - sy, ARGB_DIVIDER, 1.0);
+            gdiplus_draw_line(graphics, left_text, 856 - sy, right_ctrl, 856 - sy, ARGB_DIVIDER, 1.0);
 
             // 2. Tự động viết hoa sau dấu chấm
-            draw_gdip_text(graphics, font_bold, "Tự động viết hoa sau dấu chấm", left_text, 860 - sy, ARGB_TEXT_PRIMARY, false);
-            draw_gdip_text(graphics, font_desc, "Viết hoa chữ cái đầu tiên sau các dấu ngắt câu (. ? !)", left_text, 884 - sy, ARGB_TEXT_MUTED, false);
+            draw_gdip_text(graphics, font_bold, "Tự động viết hoa sau dấu chấm", left_text, 870 - sy, ARGB_TEXT_PRIMARY, false);
+            draw_gdip_text(graphics, font_desc, "Viết hoa chữ cái đầu tiên sau các dấu ngắt câu (. ? !)", left_text, 894 - sy, ARGB_TEXT_MUTED, false);
             let caps_sent_p = AUTO_CAPS_SENTENCE_PROGRESS.load(Ordering::SeqCst) as f32 / 1000.0;
-            draw_animated_switch(graphics, right_ctrl - 50, 866 - sy, caps_sent_p);
+            draw_animated_switch(graphics, right_ctrl - 50, 876 - sy, caps_sent_p);
 
-            gdiplus_draw_line(graphics, left_text, 918 - sy, right_ctrl, 918 - sy, ARGB_DIVIDER, 1.0);
+            gdiplus_draw_line(graphics, left_text, 928 - sy, right_ctrl, 928 - sy, ARGB_DIVIDER, 1.0);
 
             // 3. Tự động chấm câu khi xuống dòng
-            draw_gdip_text(graphics, font_bold, "Tự động chấm câu khi xuống dòng", left_text, 932 - sy, ARGB_TEXT_PRIMARY, false);
-            draw_gdip_text(graphics, font_desc, "Thêm dấu chấm nếu chưa có khi nhấn Enter hoặc gửi", left_text, 956 - sy, ARGB_TEXT_MUTED, false);
+            draw_gdip_text(graphics, font_bold, "Tự động chấm câu khi xuống dòng", left_text, 942 - sy, ARGB_TEXT_PRIMARY, false);
+            draw_gdip_text(graphics, font_desc, "Thêm dấu chấm nếu chưa có khi nhấn Enter hoặc gửi", left_text, 966 - sy, ARGB_TEXT_MUTED, false);
             let period_enter_p = AUTO_PERIOD_ENTER_PROGRESS.load(Ordering::SeqCst) as f32 / 1000.0;
-            draw_animated_switch(graphics, right_ctrl - 50, 938 - sy, period_enter_p);
+            draw_animated_switch(graphics, right_ctrl - 50, 948 - sy, period_enter_p);
         } else if page == 2 {
-            let anim_sw = SWITCH_KEY_ANIM.load(Ordering::SeqCst) as f32 / 1000.0;
-            let ease_sw = 1.0 - (1.0 - anim_sw).powi(3);
-            let card1_h = (68.0 + 54.0 * ease_sw).round() as i32;
+            let (ease_sw, ease_pause, card1_h, card2_y_base, notif_card_y_base) = page2_metrics();
 
-            // Card 1: Phím tắt chuyển đổi chế độ (cao động card1_h, y = 86.. 86+card1_h)
+            // Card 1: Phím tắt chuyển đổi + Tắt phím tắt tạm thời (gộp chung 1 card logic)
             gdiplus_draw_rounded_card(graphics, card_x, 86 - sy, card_w, card1_h, 10, ARGB_CARD_BG, ARGB_CARD_BORDER, 1.0);
             draw_gdip_text(graphics, font_bold, "Phím tắt chuyển đổi", left_text, 102 - sy, ARGB_TEXT_PRIMARY, false);
             draw_gdip_text(graphics, font_desc, "Chuyển nhanh giữa Tiếng Việt và Tiếng Anh", left_text, 126 - sy, ARGB_TEXT_MUTED, false);
@@ -3660,6 +3634,7 @@ unsafe fn render_page_elements(
                 let sw_total_w = card_w - 40;
                 let sw_tab_w = (sw_total_w - 8) / 2;
                 let alpha_u8 = (255.0 * ease_sw).clamp(0.0, 255.0) as u8;
+                let alpha_u32 = alpha_u8 as u32;
                 draw_animated_tabs(
                     graphics,
                     left_text,
@@ -3672,10 +3647,56 @@ unsafe fn render_page_elements(
                     true,
                     alpha_u8,
                 );
+
+                // Divider + Tắt phím tắt tạm thời (nằm ngay trong ô Phím tắt)
+                let div_col = (alpha_u32 << 24) | (ARGB_DIVIDER & 0x00FFFFFF);
+                gdiplus_draw_line(graphics, left_text, 200 - sy, right_ctrl, 200 - sy, div_col, 1.0);
+
+                let title_col = (alpha_u32 << 24) | (ARGB_TEXT_PRIMARY & 0x00FFFFFF);
+                let desc_col = (alpha_u32 << 24) | (ARGB_TEXT_MUTED & 0x00FFFFFF);
+                draw_gdip_text(graphics, font_bold, "Tắt phím tắt tạm thời", left_text, 212 - sy, title_col, false);
+                draw_gdip_text(graphics, font_desc, "Tạm dừng phím tắt trong các ứng dụng chỉ định", left_text, 236 - sy, desc_col, false);
+
+                if ease_sw > 0.5 {
+                    let pause_p = PAUSE_SHORTCUT_PROGRESS.load(Ordering::SeqCst) as f32 / 1000.0;
+                    draw_animated_switch(graphics, right_ctrl - 50, 218 - sy, pause_p);
+                }
+
+                let box_ease = ease_sw * ease_pause;
+                if box_ease > 0.02 {
+                    let box_alpha = (255.0 * box_ease).clamp(0.0, 255.0) as u32;
+                    let is_focused = PAUSE_SHORTCUT_INPUT_FOCUSED.load(Ordering::SeqCst);
+                    let box_border = if is_focused { ARGB_WHITE } else { ARGB_CARD_BORDER };
+                    let box_border_color = (box_alpha << 24) | (box_border & 0x00FFFFFF);
+                    let box_bg_color = (box_alpha << 24) | (ARGB_PILL_TRACK & 0x00FFFFFF);
+                    let box_y = 268 - sy;
+                    let box_w = card_w - 40;
+                    let box_h = 40;
+
+                    gdiplus_draw_rounded_card(graphics, left_text, box_y, box_w, box_h, 6, box_bg_color, box_border_color, 1.0);
+
+                    let pause_apps_text = {
+                        let state = GLOBAL_STATE.lock().unwrap();
+                        state.config.pause_shortcut_apps.clone()
+                    };
+                    let display_text = if is_focused {
+                        format!("{}|", pause_apps_text)
+                    } else if pause_apps_text.is_empty() {
+                        "game1.exe, game2.exe, game3.exe".to_string()
+                    } else {
+                        pause_apps_text.clone()
+                    };
+                    let text_color = if !is_focused && pause_apps_text.is_empty() {
+                        (box_alpha << 24) | (ARGB_STATUS_MUTED & 0x00FFFFFF)
+                    } else {
+                        (box_alpha << 24) | (ARGB_TEXT_PRIMARY & 0x00FFFFFF)
+                    };
+                    draw_gdip_text_centered(graphics, font_desc, &display_text, left_text + 8, box_y, box_w - 16, box_h, text_color);
+                }
             }
 
             // Card 2: Khởi động cùng Windows (cao 76px)
-            let card2_y = 86 + card1_h + 12 - sy;
+            let card2_y = card2_y_base - sy;
             gdiplus_draw_rounded_card(graphics, card_x, card2_y, card_w, 76, 10, ARGB_CARD_BG, ARGB_CARD_BORDER, 1.0);
             draw_gdip_text(graphics, font_bold, "Khởi động cùng Windows", left_text, card2_y + 14, ARGB_TEXT_PRIMARY, false);
             draw_gdip_text(graphics, font_desc, "Tự động chạy HoyuKey khi đăng nhập máy tính", left_text, card2_y + 38, ARGB_TEXT_MUTED, false);
@@ -3686,8 +3707,8 @@ unsafe fn render_page_elements(
             let notif_header_y = card2_y + 76 + 14;
             draw_gdip_text(graphics, font_section, "THÔNG BÁO & ÂM THANH", card_x + 4, notif_header_y, ARGB_STATUS_MUTED, false);
 
-            // Card Thông báo & Âm thanh: 3 tùy chọn (cao 216px)
-            let notif_card_y = notif_header_y + 22;
+            // Card 3: Thông báo & Âm thanh: 3 tùy chọn (cao 216px)
+            let notif_card_y = notif_card_y_base - sy;
             gdiplus_draw_rounded_card(graphics, card_x, notif_card_y, card_w, 216, 10, ARGB_CARD_BG, ARGB_CARD_BORDER, 1.0);
 
             // 1. Thông báo khởi động
@@ -3711,68 +3732,6 @@ unsafe fn render_page_elements(
             draw_gdip_text(graphics, font_desc, "Phát tiếng bíp ngắn khi đổi chế độ bằng phím tắt", left_text, notif_card_y + 182, ARGB_TEXT_MUTED, false);
             let beep_toggle_p = BEEP_ON_TOGGLE_PROGRESS.load(Ordering::SeqCst) as f32 / 1000.0;
             draw_animated_switch(graphics, right_ctrl - 50, notif_card_y + 165, beep_toggle_p);
-
-            // Card 3: Điều chỉnh RAM chạy nền (Memory Limiter)
-            let anim_p = RAM_LIMIT_ANIM.load(Ordering::SeqCst) as f32 / 1000.0;
-            let anim_ease = 1.0 - (1.0 - anim_p).powi(3);
-            let card3_h = (70.0 + 82.0 * anim_ease).round() as i32;
-            let card3_y = notif_card_y + 216 + 12;
-            gdiplus_draw_rounded_card(graphics, card_x, card3_y, card_w, card3_h, 10, ARGB_CARD_BG, ARGB_CARD_BORDER, 1.0);
-
-            draw_gdip_text(graphics, font_bold, "Điều chỉnh RAM chạy nền", left_text, card3_y + 14, ARGB_TEXT_PRIMARY, false);
-            draw_vector_warning_icon(graphics, left_text + 195, card3_y + 24, ARGB_ALERT_TEXT);
-            draw_gdip_text(graphics, font_desc, "Em <3 RAM hãy cho em RAM~", left_text, card3_y + 38, ARGB_TEXT_MUTED, false);
-            let ram_limit_p = RAM_LIMIT_PROGRESS.load(Ordering::SeqCst) as f32 / 1000.0;
-            draw_animated_switch(graphics, right_ctrl - 50, card3_y + 20, ram_limit_p);
-
-            if anim_ease > 0.02 {
-                let alpha_u8 = (255.0 * anim_ease).clamp(0.0, 255.0) as u32;
-                let divider_color = (alpha_u8 << 24) | (ARGB_DIVIDER & 0x00FFFFFF);
-                gdiplus_draw_line(graphics, left_text, card3_y + 64, right_ctrl, card3_y + 64, divider_color, 1.0);
-
-                // 1. Inline Alert Cảnh báo
-                let alert_y = card3_y + 72;
-                let alert_h = 30;
-                let alert_w = card_w - 40;
-                let alert_bg = (alpha_u8.min(34) << 24) | (ARGB_ALERT_BG & 0x00FFFFFF);
-                let alert_border = (alpha_u8.min(90) << 24) | (ARGB_ALERT_BORDER & 0x00FFFFFF);
-                gdiplus_draw_rounded_card(graphics, left_text, alert_y, alert_w, alert_h, 6, alert_bg, alert_border, 1.0);
-
-                let alert_text_color = (alpha_u8 << 24) | (ARGB_ALERT_TEXT & 0x00FFFFFF);
-                draw_gdip_text_centered(graphics, font_desc, "⚠ Chỉ sử dụng nếu bạn biết bạn đang làm gì!", left_text, alert_y, alert_w, alert_h, alert_text_color);
-
-                // 2. Các mốc cấu hình (Segmented presets: 512 KB, 1 MB, 2 MB, ĐÙ)
-                let pill_y = alert_y + alert_h + 8;
-                let pill_h = 32;
-                let presets: [(u32, &str); 4] = [(0, "512 KB"), (1, "1 MB"), (2, "2 MB"), (4, "ĐÙ")];
-                let current_limit = {
-                    let state = GLOBAL_STATE.lock().unwrap();
-                    state.config.max_ram_mb
-                };
-                let btn_w = (alert_w - 18) / 4;
-
-                for (idx, &(mb, label)) in presets.iter().enumerate() {
-                    let bx = left_text + idx as i32 * (btn_w + 6);
-                    let is_active = current_limit == mb;
-                    let (bg, border, text_color) = if is_active {
-                        (
-                            (alpha_u8 << 24) | (ARGB_WHITE & 0x00FFFFFF),
-                            (alpha_u8 << 24) | (ARGB_WHITE & 0x00FFFFFF),
-                            (alpha_u8 << 24) | (ARGB_TEXT_DARK & 0x00FFFFFF),
-                        )
-                    } else {
-                        let is_hover = hover_id == (481 + idx as i32);
-                        let bg_color = if is_hover { ARGB_CARD_HOVER } else { ARGB_PILL_TRACK };
-                        (
-                            (alpha_u8 << 24) | (bg_color & 0x00FFFFFF),
-                            (alpha_u8 << 24) | (ARGB_CARD_BORDER & 0x00FFFFFF),
-                            (alpha_u8 << 24) | (ARGB_TEXT_MUTED & 0x00FFFFFF),
-                        )
-                    };
-                    gdiplus_draw_rounded_card(graphics, bx, pill_y, btn_w, pill_h, 6, bg, border, 1.0);
-                    draw_gdip_text_centered(graphics, font_btn, label, bx, pill_y, btn_w, pill_h, text_color);
-                }
-            }
 
         } else if page == 3 {
             // Card 1: Logo, Tên & Nút Kiểm tra Cập nhật (y = 86..304, cao 218px)
@@ -3883,11 +3842,6 @@ unsafe fn render_page_elements(
             let period_enter_p = AUTO_PERIOD_ENTER_PROGRESS.load(Ordering::SeqCst) as f32 / 1000.0;
             draw_animated_switch(graphics, right_ctrl - 50, 250 - sy, period_enter_p);
         } else if page == 5 {
-            let is_switch_enabled = {
-                let state = GLOBAL_STATE.lock().unwrap();
-                state.config.switch_key_enabled
-            };
-
             let anim1_p = BROWSER_INPUT_ANIM.load(Ordering::SeqCst) as f32 / 1000.0;
             let anim1_ease = 1.0 - (1.0 - anim1_p).powi(3);
 
@@ -3936,74 +3890,74 @@ unsafe fn render_page_elements(
                 draw_gdip_text_centered(graphics, font_desc, &display_text, left_text + 8, box_y, box_w - 16, box_h, text_color);
             }
 
-            // 2. Tắt phím tắt tạm thời (chỉ hoạt động nếu phím tắt chuyển đổi được bật)
+            // 2. Ghi nhớ trạng thái theo ứng dụng
             let card2_y = 86 + card1_h + 14 - sy;
-            let anim2_p = PAUSE_SHORTCUT_ANIM.load(Ordering::SeqCst) as f32 / 1000.0;
-            let anim2_ease = 1.0 - (1.0 - anim2_p).powi(3);
-            let card2_h = (68.0 + 64.0 * anim2_ease).round() as i32;
-
+            let card2_h = 68;
             gdiplus_draw_rounded_card(graphics, card_x, card2_y, card_w, card2_h, 10, ARGB_CARD_BG, ARGB_CARD_BORDER, 1.0);
 
-            let (c2_title_color, c2_desc_color) = if is_switch_enabled {
-                (ARGB_TEXT_PRIMARY, ARGB_TEXT_MUTED)
-            } else {
-                (ARGB_STATUS_MUTED, 0xFF454550)
-            };
-            draw_gdip_text(graphics, font_bold, "Tắt phím tắt tạm thời", left_text, card2_y + 12, c2_title_color, false);
-            draw_gdip_text(graphics, font_desc, "Tạm dừng phím tắt chuyển đổi trong các ứng dụng được chỉ định", left_text, card2_y + 36, c2_desc_color, false);
+            draw_gdip_text(graphics, font_bold, "Ghi nhớ trạng thái theo ứng dụng", left_text, card2_y + 12, ARGB_TEXT_PRIMARY, false);
+            draw_gdip_text(graphics, font_desc, "Tự động khôi phục chế độ E / V riêng cho từng cửa sổ ứng dụng", left_text, card2_y + 36, ARGB_TEXT_MUTED, false);
+            let remember_p = REMEMBER_APP_PROGRESS.load(Ordering::SeqCst) as f32 / 1000.0;
+            draw_animated_switch(graphics, right_ctrl - 50, card2_y + 18, remember_p);
 
-            let pause_p = if is_switch_enabled {
-                PAUSE_SHORTCUT_PROGRESS.load(Ordering::SeqCst) as f32 / 1000.0
-            } else {
-                0.0
-            };
-            draw_animated_switch(graphics, right_ctrl - 50, card2_y + 18, pause_p);
-
-            if is_switch_enabled && anim2_ease > 0.02 {
-                let alpha_u8 = (255.0 * anim2_ease).clamp(0.0, 255.0) as u32;
-                let divider_color = (alpha_u8 << 24) | (ARGB_DIVIDER & 0x00FFFFFF);
-                gdiplus_draw_line(graphics, left_text, card2_y + 60, right_ctrl, card2_y + 60, divider_color, 1.0);
-
-                let is_focused = PAUSE_SHORTCUT_INPUT_FOCUSED.load(Ordering::SeqCst);
-                let box_border = if is_focused { ARGB_WHITE } else { ARGB_CARD_BORDER };
-                let box_border_color = (alpha_u8 << 24) | (box_border & 0x00FFFFFF);
-                let box_bg_color = (alpha_u8 << 24) | (ARGB_PILL_TRACK & 0x00FFFFFF);
-                let box_y = card2_y + 72;
-                let box_w = card_w - 40;
-                let box_h = 42;
-
-                gdiplus_draw_rounded_card(graphics, left_text, box_y, box_w, box_h, 6, box_bg_color, box_border_color, 1.0);
-
-                let pause_apps_text = {
-                    let state = GLOBAL_STATE.lock().unwrap();
-                    state.config.pause_shortcut_apps.clone()
-                };
-
-                let display_text = if is_focused {
-                    format!("{}|", pause_apps_text)
-                } else if pause_apps_text.is_empty() {
-                    "game1.exe, game2.exe, game3.exe".to_string()
-                } else {
-                    pause_apps_text.clone()
-                };
-
-                let text_color = if !is_focused && pause_apps_text.is_empty() {
-                    (alpha_u8 << 24) | (ARGB_STATUS_MUTED & 0x00FFFFFF)
-                } else {
-                    (alpha_u8 << 24) | (ARGB_TEXT_PRIMARY & 0x00FFFFFF)
-                };
-                draw_gdip_text_centered(graphics, font_desc, &display_text, left_text + 8, box_y, box_w - 16, box_h, text_color);
-            }
-
-            // 3. Ghi nhớ trạng thái theo ứng dụng
+            // 3. Điều chỉnh RAM chạy nền (Memory Limiter)
+            let anim_ram_p = RAM_LIMIT_ANIM.load(Ordering::SeqCst) as f32 / 1000.0;
+            let anim_ram_ease = 1.0 - (1.0 - anim_ram_p).powi(3);
+            let card3_h = (70.0 + 82.0 * anim_ram_ease).round() as i32;
             let card3_y = card2_y + card2_h + 14;
-            let card3_h = 68;
             gdiplus_draw_rounded_card(graphics, card_x, card3_y, card_w, card3_h, 10, ARGB_CARD_BG, ARGB_CARD_BORDER, 1.0);
 
-            draw_gdip_text(graphics, font_bold, "Ghi nhớ trạng thái theo ứng dụng", left_text, card3_y + 12, ARGB_TEXT_PRIMARY, false);
-            draw_gdip_text(graphics, font_desc, "Tự động khôi phục chế độ E / V riêng cho từng cửa sổ ứng dụng", left_text, card3_y + 36, ARGB_TEXT_MUTED, false);
-            let remember_p = REMEMBER_APP_PROGRESS.load(Ordering::SeqCst) as f32 / 1000.0;
-            draw_animated_switch(graphics, right_ctrl - 50, card3_y + 18, remember_p);
+            draw_gdip_text(graphics, font_bold, "Điều chỉnh RAM chạy nền", left_text, card3_y + 14, ARGB_TEXT_PRIMARY, false);
+            draw_vector_warning_icon(graphics, left_text + 195, card3_y + 24, ARGB_ALERT_TEXT);
+            draw_gdip_text(graphics, font_desc, "Em <3 RAM hãy cho em RAM~", left_text, card3_y + 38, ARGB_TEXT_MUTED, false);
+            let ram_limit_p = RAM_LIMIT_PROGRESS.load(Ordering::SeqCst) as f32 / 1000.0;
+            draw_animated_switch(graphics, right_ctrl - 50, card3_y + 20, ram_limit_p);
+
+            if anim_ram_ease > 0.02 {
+                let alpha_u8 = (255.0 * anim_ram_ease).clamp(0.0, 255.0) as u32;
+                let divider_color = (alpha_u8 << 24) | (ARGB_DIVIDER & 0x00FFFFFF);
+                gdiplus_draw_line(graphics, left_text, card3_y + 64, right_ctrl, card3_y + 64, divider_color, 1.0);
+
+                let alert_y = card3_y + 72;
+                let alert_h = 30;
+                let alert_w = card_w - 40;
+                let alert_bg = (alpha_u8.min(34) << 24) | (ARGB_ALERT_BG & 0x00FFFFFF);
+                let alert_border = (alpha_u8.min(90) << 24) | (ARGB_ALERT_BORDER & 0x00FFFFFF);
+                gdiplus_draw_rounded_card(graphics, left_text, alert_y, alert_w, alert_h, 6, alert_bg, alert_border, 1.0);
+
+                let alert_text_color = (alpha_u8 << 24) | (ARGB_ALERT_TEXT & 0x00FFFFFF);
+                draw_gdip_text_centered(graphics, font_desc, "⚠ Chỉ sử dụng nếu bạn biết bạn đang làm gì!", left_text, alert_y, alert_w, alert_h, alert_text_color);
+
+                let pill_y = alert_y + alert_h + 8;
+                let pill_h = 32;
+                let presets: [(u32, &str); 4] = [(0, "512 KB"), (1, "1 MB"), (2, "2 MB"), (4, "ĐÙ")];
+                let current_limit = {
+                    let state = GLOBAL_STATE.lock().unwrap();
+                    state.config.max_ram_mb
+                };
+                let btn_w = (alert_w - 18) / 4;
+                for (idx, &(mb, label)) in presets.iter().enumerate() {
+                    let bx = left_text + idx as i32 * (btn_w + 6);
+                    let is_active = current_limit == mb;
+                    let (bg, border, text_color) = if is_active {
+                        (
+                            (alpha_u8 << 24) | (ARGB_WHITE & 0x00FFFFFF),
+                            (alpha_u8 << 24) | (ARGB_WHITE & 0x00FFFFFF),
+                            (alpha_u8 << 24) | (ARGB_TEXT_DARK & 0x00FFFFFF),
+                        )
+                    } else {
+                        let is_hover = hover_id == (481 + idx as i32);
+                        let bg_color = if is_hover { ARGB_CARD_HOVER } else { ARGB_PILL_TRACK };
+                        (
+                            (alpha_u8 << 24) | (bg_color & 0x00FFFFFF),
+                            (alpha_u8 << 24) | (ARGB_CARD_BORDER & 0x00FFFFFF),
+                            (alpha_u8 << 24) | (ARGB_TEXT_MUTED & 0x00FFFFFF),
+                        )
+                    };
+                    gdiplus_draw_rounded_card(graphics, bx, pill_y, btn_w, pill_h, 6, bg, border, 1.0);
+                    draw_gdip_text_centered(graphics, font_btn, label, bx, pill_y, btn_w, pill_h, text_color);
+                }
+            }
 
             // 4. Chế độ nerd (Crash log + popup ở lần mở tiếp theo)
             let card4_y = card3_y + card3_h + 14;
