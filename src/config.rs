@@ -37,6 +37,8 @@ pub struct Config {
     pub notify_on_startup: bool,
     /// Thông báo chuyển ngôn ngữ (mặc định false: "Đã bật/tắt Tiếng Việt")
     pub notify_on_toggle: bool,
+    /// Phát tiếng bíp ngắn khi chuyển ngôn ngữ bằng phím tắt (kiểu UniKey, mặc định false)
+    pub beep_on_toggle: bool,
     /// Cập nhật cả bản thử nghiệm (pre-release) (mặc định false)
     pub update_prerelease: bool,
     /// Tự động kiểm tra cập nhật mỗi lần bật app (mặc định true)
@@ -85,6 +87,7 @@ impl Default for Config {
             max_ram_mb: 1,
             notify_on_startup: true,
             notify_on_toggle: false,
+            beep_on_toggle: false,
             update_prerelease: false,
             auto_check_updates: true,
             nerd_mode: false,
@@ -238,7 +241,7 @@ impl Config {
         let escaped_browser_apps = self.browser_apps.replace('\\', "\\\\").replace('"', "\\\"");
         let escaped_pause_apps = self.pause_shortcut_apps.replace('\\', "\\\\").replace('"', "\\\"");
         format!(
-            "{{\n  \"enabled\": {},\n  \"input_method\": \"{}\",\n  \"charset\": \"{}\",\n  \"modern_tone\": {},\n  \"switch_key\": \"{}\",\n  \"switch_key_enabled\": {},\n  \"pause_shortcut\": {},\n  \"pause_shortcut_apps\": \"{}\",\n  \"auto_restore\": {},\n  \"free_marking\": {},\n  \"smart_english\": {},\n  \"modify_tone_in_word\": {},\n  \"simple_telex\": {},\n  \"dynamic_caret\": {},\n  \"start_with_windows\": {},\n  \"auto_caps_line\": {},\n  \"auto_caps_sentence\": {},\n  \"auto_period_enter\": {},\n  \"macro_enabled\": {},\n  \"browser_compatibility\": {},\n  \"browser_apps\": \"{}\",\n  \"remember_app_state\": {},\n  \"limit_ram\": {},\n  \"max_ram_mb\": {},\n  \"notify_on_startup\": {},\n  \"notify_on_toggle\": {},\n  \"update_prerelease\": {},\n  \"auto_check_updates\": {},\n  \"nerd_mode\": {},\n  \"toolkit_src_charset\": \"{}\",\n  \"toolkit_dst_charset\": \"{}\",\n  \"toolkit_case_mode\": \"{}\",\n  \"toolkit_strip_marks\": {},\n  \"toolkit_shortcut_enabled\": {}\n}}\n",
+            "{{\n  \"enabled\": {},\n  \"input_method\": \"{}\",\n  \"charset\": \"{}\",\n  \"modern_tone\": {},\n  \"switch_key\": \"{}\",\n  \"switch_key_enabled\": {},\n  \"pause_shortcut\": {},\n  \"pause_shortcut_apps\": \"{}\",\n  \"auto_restore\": {},\n  \"free_marking\": {},\n  \"smart_english\": {},\n  \"modify_tone_in_word\": {},\n  \"simple_telex\": {},\n  \"dynamic_caret\": {},\n  \"start_with_windows\": {},\n  \"auto_caps_line\": {},\n  \"auto_caps_sentence\": {},\n  \"auto_period_enter\": {},\n  \"macro_enabled\": {},\n  \"browser_compatibility\": {},\n  \"browser_apps\": \"{}\",\n  \"remember_app_state\": {},\n  \"limit_ram\": {},\n  \"max_ram_mb\": {},\n  \"notify_on_startup\": {},\n  \"notify_on_toggle\": {},\n  \"beep_on_toggle\": {},\n  \"update_prerelease\": {},\n  \"auto_check_updates\": {},\n  \"nerd_mode\": {},\n  \"toolkit_src_charset\": \"{}\",\n  \"toolkit_dst_charset\": \"{}\",\n  \"toolkit_case_mode\": \"{}\",\n  \"toolkit_strip_marks\": {},\n  \"toolkit_shortcut_enabled\": {}\n}}\n",
             self.enabled,
             match self.input_method {
                 InputMethod::Telex => "Telex",
@@ -275,6 +278,7 @@ impl Config {
             self.max_ram_mb,
             self.notify_on_startup,
             self.notify_on_toggle,
+            self.beep_on_toggle,
             self.update_prerelease,
             self.auto_check_updates,
             self.nerd_mode,
@@ -344,6 +348,7 @@ impl Config {
                 }
                 "notify_on_startup" => self.notify_on_startup = val == "true",
                 "notify_on_toggle" => self.notify_on_toggle = val == "true",
+                "beep_on_toggle" => self.beep_on_toggle = val == "true",
                 "update_prerelease" => self.update_prerelease = val == "true",
                 "auto_check_updates" => self.auto_check_updates = val == "true",
                 "nerd_mode" => self.nerd_mode = val == "true",

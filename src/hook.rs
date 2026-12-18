@@ -423,12 +423,12 @@ unsafe fn low_level_keyboard_proc_inner(
                 if is_ctrl_key {
                     CTRL_IS_DOWN.store(false, Ordering::SeqCst);
                     if CTRL_SHIFT_READY.swap(false, Ordering::SeqCst) && is_pure_ctrl_shift && is_shortcut_allowed {
-                        toggle_vietnamese_mode();
+                        toggle_vietnamese_mode_from_shortcut();
                     }
                 } else if is_shift_key {
                     SHIFT_IS_DOWN.store(false, Ordering::SeqCst);
                     if CTRL_SHIFT_READY.swap(false, Ordering::SeqCst) && is_pure_ctrl_shift && is_shortcut_allowed {
-                        toggle_vietnamese_mode();
+                        toggle_vietnamese_mode_from_shortcut();
                     }
                 }
             }
@@ -523,7 +523,7 @@ unsafe fn low_level_keyboard_proc_inner(
                     if is_z {
                         let alt_down = (GetAsyncKeyState(VK_MENU as i32) as u16 & 0x8000) != 0;
                         if alt_down {
-                            toggle_vietnamese_mode();
+                            toggle_vietnamese_mode_from_shortcut();
                             BLOCKED_VK[vk_idx].store(true, Ordering::SeqCst);
                             return 1;
                         }
@@ -824,16 +824,40 @@ unsafe fn low_level_keyboard_proc_inner(
 }
 
 
+#[link(name = "user32")]
+extern "system" {
+    fn MessageBeep(u_type: u32) -> i32;
+}
+
 pub fn toggle_vietnamese_mode() {
-    let (hwnd, enabled, notify_toggle) = {
+    toggle_vietnamese_mode_inner(false);
+}
+
+fn toggle_vietnamese_mode_from_shortcut() {
+    toggle_vietnamese_mode_inner(true);
+}
+
+fn toggle_vietnamese_mode_inner(from_shortcut: bool) {
+    let (hwnd, enabled, notify_toggle, beep_toggle) = {
         let mut state = GLOBAL_STATE.lock().unwrap_or_else(|e| e.into_inner());
         state.config.enabled = !state.config.enabled;
         state.config.save();
         state.engine.reset();
-        (state.main_hwnd, state.config.enabled, state.config.notify_on_toggle)
+        (
+            state.main_hwnd,
+            state.config.enabled,
+            state.config.notify_on_toggle,
+            state.config.beep_on_toggle,
+        )
     };
 
-    // Ghi nhá»› tráº¡ng thÃ¡i má»›i cho á»©ng dá»¥ng hiá»‡n táº¡i náº¿u tÃ­nh nÄƒng Ä‘ang báº­t
+    if from_shortcut && beep_toggle {
+        unsafe {
+            MessageBeep(0xFFFFFFFF);
+        }
+    }
+
+    // Ghi nhớ trạng thái mới cho ứng dụng hiện tại nếu tính năng đang bật
     record_current_app_mode(enabled);
 
     if hwnd != 0 {
